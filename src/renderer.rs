@@ -195,22 +195,24 @@ impl<'a> ArenaRenderer<'a> {
 
     fn draw_powerup(&self, pu: &PowerUp) {
         let sprite = self.atlas.powerup_sprite(pu.kind, pu.anim_frame());
+        let dh = (self.ts * (32.0 / 33.0)).round();
+        let oy = ((self.ts - dh) * 0.5).round();
         let _ = self.ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
             sprite,
-            (pu.x as f64) * self.ts,
-            (pu.y as f64) * self.ts,
-            self.ts,
-            self.ts * (32.0 / 33.0),
+            ((pu.x as f64) * self.ts).round(),
+            ((pu.y as f64) * self.ts + oy).round(),
+            self.ts.round(),
+            dh,
         );
     }
 
     fn draw_bomb(&self, bomb: &Bomb) {
         let sprite = &self.atlas.bomb_frames[bomb.sprite_index()];
         let scale = bomb.scale();
-        let dw = self.ts * scale;
-        let dh = self.ts * scale;
-        let ox = (bomb.x as f64) * self.ts - (dw - self.ts) / 2.0;
-        let oy = (bomb.y as f64) * self.ts - (dh - self.ts) / 2.0;
+        let dw = (self.ts * scale).round();
+        let dh = (self.ts * scale).round();
+        let ox = ((bomb.x as f64) * self.ts - (dw - self.ts) * 0.5).round();
+        let oy = ((bomb.y as f64) * self.ts - (dh - self.ts) * 0.5).round();
         let _ = self
             .ctx
             .draw_image_with_html_canvas_element_and_dw_and_dh(sprite, ox, oy, dw, dh);
@@ -218,10 +220,10 @@ impl<'a> ArenaRenderer<'a> {
 
     fn draw_tall_robot_sprite(&self, sprite: &HtmlCanvasElement, gx: f64, gy: f64) {
         let scale = self.ts / (SPRITE_PX as f64);
-        let dw = (sprite.width() as f64) * scale;
-        let dh = (sprite.height() as f64) * scale;
-        let px = gx * self.ts + (self.ts - dw) * 0.5;
-        let py = gy * self.ts + self.ts - dh + self.ts * 0.04;
+        let dw = ((sprite.width() as f64) * scale).round();
+        let dh = ((sprite.height() as f64) * scale).round();
+        let px = (gx * self.ts + (self.ts - dw) * 0.5).round();
+        let py = (gy * self.ts + self.ts - dh + self.ts * 0.04).round();
         let _ = self
             .ctx
             .draw_image_with_html_canvas_element_and_dw_and_dh(sprite, px, py, dw, dh);
@@ -384,15 +386,15 @@ impl<'a> ArenaRenderer<'a> {
 
     fn draw_hud_hearts(&self, lives: u8, heart_pop_timer: f64) {
         let scale = self.ts / (SPRITE_PX as f64);
-        let hw = (self.atlas.heart_hud.width() as f64) * scale;
-        let hh = (self.atlas.heart_hud.height() as f64) * scale;
+        let hw = ((self.atlas.heart_hud.width() as f64) * scale).round();
+        let hh = ((self.atlas.heart_hud.height() as f64) * scale).round();
         let gap = (self.ts * 0.10).round();
         let sx = (self.ts * 0.20).round();
         let sy = (self.ts * 0.20).round();
         for i in 0..lives {
             let _ = self.ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
                 &self.atlas.heart_hud,
-                sx + (i as f64) * (hw + gap),
+                (sx + (i as f64) * (hw + gap)).round(),
                 sy,
                 hw,
                 hh,
@@ -406,10 +408,10 @@ impl<'a> ArenaRenderer<'a> {
             } else {
                 &self.atlas.heart_hud_small
             };
-            let pw = (sprite.width() as f64) * scale;
-            let ph = (sprite.height() as f64) * scale;
-            let slot_x = sx + (lives as f64) * (hw + gap) + (hw - pw) * 0.5;
-            let slot_y = sy + (hh - ph) * 0.5;
+            let pw = ((sprite.width() as f64) * scale).round();
+            let ph = ((sprite.height() as f64) * scale).round();
+            let slot_x = (sx + (lives as f64) * (hw + gap) + (hw - pw) * 0.5).round();
+            let slot_y = (sy + (hh - ph) * 0.5).round();
             let _ = self
                 .ctx
                 .draw_image_with_html_canvas_element_and_dw_and_dh(sprite, slot_x, slot_y, pw, ph);

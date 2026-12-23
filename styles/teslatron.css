@@ -491,8 +491,8 @@ canvas {
 }
 
 .title-id-robot {
-  width: 58px;
-  height: 84px;
+  width: 62px;
+  height: 92px;
   display: block;
 }
 
@@ -1320,7 +1320,7 @@ canvas {
 
 .ingame-arena-canvas {
   display: block;
-  width: min(715px, calc(100vw - 186px), calc((100vh - 88px) * 13 / 11));
+  width: min(858px, calc(100vw - 186px), calc((100vh - 88px) * 13 / 11));
   height: auto;
   aspect-ratio: 13 / 11;
 }

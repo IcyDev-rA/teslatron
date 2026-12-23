@@ -23,14 +23,19 @@ pub fn draw_canvas_centered(target: &HtmlCanvasElement, src: &HtmlCanvasElement)
     let th = target.height() as f64;
     let sw = src.width() as f64;
     let sh = src.height() as f64;
-    let scale = (tw / sw).min(th / sh);
-    let dw = sw * scale;
-    let dh = sh * scale;
+    let raw_scale = (tw / sw).min(th / sh);
+    let scale = if raw_scale >= 1.0 {
+        raw_scale.floor()
+    } else {
+        raw_scale
+    };
+    let dw = (sw * scale).round();
+    let dh = (sh * scale).round();
     ctx.clear_rect(0.0, 0.0, tw, th);
     let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
         src,
-        (tw - dw) * 0.5,
-        (th - dh) * 0.5,
+        ((tw - dw) * 0.5).floor(),
+        ((th - dh) * 0.5).floor(),
         dw,
         dh,
     );

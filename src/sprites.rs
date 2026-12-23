@@ -279,9 +279,9 @@ impl SpriteAtlas {
             graphics.slice_to_canvas(doc, i * 33, 269, 33, 32, None)
         });
 
-        let mini_bomb = graphics.slice_to_canvas(doc, 156, 190, 16, 15, None);
-        let mini_lightning = graphics.slice_to_canvas(doc, 174, 190, 8, 15, None);
-        let mini_heart = graphics.slice_to_canvas(doc, 185, 194, 11, 10, None);
+        let mini_bomb = graphics.slice_to_canvas(doc, 156, 191, 16, 14, None);
+        let mini_lightning = graphics.slice_to_canvas(doc, 173, 191, 9, 14, None);
+        let mini_heart = graphics.slice_to_canvas(doc, 185, 194, 12, 10, None);
         let heart_hud = graphics.slice_to_canvas(doc, 156, 206, 20, 17, None);
         let heart_hud_med = graphics.slice_to_canvas(doc, 179, 207, 15, 14, None);
         let heart_hud_small = graphics.slice_to_canvas(doc, 201, 210, 11, 9, None);
@@ -326,7 +326,7 @@ impl SpriteAtlas {
                 down: std::array::from_fn(|i| g.slice_to_canvas(doc, i * 31, 145, 31, 46, recolor)),
                 up: std::array::from_fn(|i| g.slice_to_canvas(doc, 155 + i * 31, 145, 31, 46, recolor)),
                 death: std::array::from_fn(|i| g.slice_to_canvas(doc, i * 31, 191, 31, 46, recolor)),
-                victory: std::array::from_fn(|i| g.slice_to_canvas(doc, 209 + i * 32, 191, 32, 46, recolor)),
+                victory: std::array::from_fn(|i| g.slice_to_canvas(doc, 212 + i * 31, 191, 31, 46, recolor)),
                 zap: std::array::from_fn(|i| g.slice_to_canvas(doc, i * 49, 370, 49, 46, recolor)),
             };
             self.robot_cache.insert(key, set);

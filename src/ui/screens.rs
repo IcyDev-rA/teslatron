@@ -73,7 +73,7 @@ impl App {
                         </div>
                         <div class="title-id-body">
                           <canvas class="title-id-face" id="title-face-canvas" width="58" height="78"></canvas>
-                          <canvas class="title-id-robot" id="title-robot-canvas" width="64" height="92"></canvas>
+                          <canvas class="title-id-robot" id="title-robot-canvas" width="62" height="92"></canvas>
                         </div>
                       </div>
                       <div class="title-rank-strip">
@@ -90,7 +90,7 @@ impl App {
                     <button type="button" class="btn-mini" id="demo-pause-btn" data-action="toggle-demo-pause" style="padding:0 6px; font-size:10px;">Pause</button>
                   </div>
                   <div class="title-demo-stage">
-                    <canvas class="title-demo-canvas" id="title-bg-canvas" width="715" height="605"></canvas>
+                    <canvas class="title-demo-canvas" id="title-bg-canvas" width="{gw}" height="{gh}"></canvas>
                   </div>
                 </div>
               </div>
@@ -108,6 +108,8 @@ impl App {
             rating = rating,
             wins = wins,
             kos = kos,
+            gw = GAME_WIDTH,
+            gh = GAME_HEIGHT,
         ));
 
         if let Some(fc) = self
@@ -123,7 +125,7 @@ impl App {
             .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
         {
             if let Some(set) = self.atlas.get_robot_set(suit.primary) {
-                draw_canvas_fit(&rc, &set.victory[1]);
+                draw_canvas_centered(&rc, &set.victory[1]);
             }
         }
 
@@ -549,10 +551,10 @@ impl App {
                 <div class="lab-stage">
                   <canvas class="lab-face-big" id="lab-face-canvas" width="116" height="156"></canvas>
                   <div class="lab-pedestal">
-                    <canvas id="lab-rb-left" width="54" height="92" style="width:40px; height:68px;"></canvas>
-                    <canvas id="lab-rb-down" width="62" height="92" style="width:46px; height:68px;"></canvas>
-                    <canvas id="lab-rb-right" width="54" height="92" style="width:40px; height:68px;"></canvas>
-                    <canvas id="lab-rb-win" width="64" height="92" style="width:48px; height:68px;"></canvas>
+                    <canvas id="lab-rb-left" width="54" height="92" style="width:54px; height:92px;"></canvas>
+                    <canvas id="lab-rb-down" width="62" height="92" style="width:62px; height:92px;"></canvas>
+                    <canvas id="lab-rb-right" width="54" height="92" style="width:54px; height:92px;"></canvas>
+                    <canvas id="lab-rb-win" width="62" height="92" style="width:62px; height:92px;"></canvas>
                   </div>
                   <div style="font-size:11px; color:#4b473e; text-align:center;">
                     Live RGB suit recoloring across all 4 directions &amp; victory pose
@@ -647,9 +649,9 @@ impl App {
         self.atlas.ensure_robot_set(&self.doc, &suit);
 
         let step = (self.lab_anim_elapsed * 6.5) as usize;
-        const WALK_SEQ: [usize; 6] = [0, 1, 2, 3, 2, 1];
+        const WALK_SEQ: [usize; 8] = [0, 1, 2, 3, 4, 3, 2, 1];
         let wf = WALK_SEQ[step % WALK_SEQ.len()];
-        let vf = step % 2;
+        let vf = step % 3;
 
         if let Some(set) = self.atlas.get_robot_set(suit.primary) {
             for (id, src) in [
@@ -663,7 +665,7 @@ impl App {
                     .get_element_by_id(id)
                     .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
                 {
-                    draw_canvas_fit(&c, src);
+                    draw_canvas_centered(&c, src);
                 }
             }
         }

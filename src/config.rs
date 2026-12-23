@@ -6,10 +6,10 @@ pub const GRID_H: usize = 11;
 /// Native retro pixel-art tile size from original graphics sheet (33x33)
 pub const SPRITE_PX: u32 = 33;
 
-/// Rendered tile size on the main arena canvas (55px -> 715x605)
-pub const TILE_SIZE: f64 = 55.0;
-pub const GAME_WIDTH: u32 = (GRID_W as u32) * 55;
-pub const GAME_HEIGHT: u32 = (GRID_H as u32) * 55;
+/// Rendered tile size on the main arena canvas (66px = exact 2x integer scale of 33px -> 858x726)
+pub const TILE_SIZE: f64 = 66.0;
+pub const GAME_WIDTH: u32 = (GRID_W as u32) * 66;
+pub const GAME_HEIGHT: u32 = (GRID_H as u32) * 66;
 
 /// Number of authentic faces in faces.gif (991x41, 33 columns x 30px + 1px border)
 pub const FACE_COUNT: u8 = 33;
@@ -198,22 +198,66 @@ pub struct SuitColor {
 
 impl SuitColor {
     pub fn from_hex(hex: &str, label: &str) -> Self {
-        let primary = parse_hex_rgb(hex).unwrap_or([0x1d, 0x9e, 0x38]);
+        let raw = parse_hex_rgb(hex).unwrap_or([0x1e, 0xa3, 0x38]);
+
+        // Lift near-black custom colors slightly so robot silhouettes never merge into their #000000 outline
+        let raw_luma = 0.299 * (raw[0] as f32) + 0.587 * (raw[1] as f32) + 0.114 * (raw[2] as f32);
+        let primary = if raw_luma < 74.0 {
+            let lift = (74.0 - raw_luma) * 0.85;
+            [
+                ((raw[0] as f32) + lift).round().clamp(0.0, 255.0) as u8,
+                ((raw[1] as f32) + lift).round().clamp(0.0, 255.0) as u8,
+                ((raw[2] as f32) + lift).round().clamp(0.0, 255.0) as u8,
+            ]
+        } else {
+            raw
+        };
+
+        // Perceptual 2-tone shading: SUIT_KEY_DARK covers 56% of the suit body, so keep it rich and readable
+        let max_c = primary[0].max(primary[1]).max(primary[2]).max(1) as f32;
+        let min_c = primary[0].min(primary[1]).min(primary[2]) as f32;
+        let sat = (max_c - min_c) / max_c;
+        let base_k = 0.55 + (1.0 - sat) * 0.12;
+
+        let (mut dr, mut dg, mut db) = if primary[0] > 180 && primary[1] > 150 && primary[2] < 90 {
+            // Warm yellow/gold shift so yellow shades to golden-amber instead of muddy olive-green
+            (
+                (primary[0] as f32) * 0.65,
+                (primary[1] as f32) * 0.49,
+                (primary[2] as f32) * 0.36,
+            )
+        } else {
+            (
+                (primary[0] as f32) * base_k,
+                (primary[1] as f32) * base_k,
+                (primary[2] as f32) * base_k,
+            )
+        };
+
+        // Preserve clear contrast against the 1px pure-black sprite outline
+        let dark_luma = 0.299 * dr + 0.587 * dg + 0.114 * db;
+        if dark_luma < 36.0 {
+            let add = (36.0 - dark_luma) * 0.80;
+            dr += add;
+            dg += add;
+            db += add;
+        }
         let dark = [
-            ((primary[0] as f32) * 0.44).round() as u8,
-            ((primary[1] as f32) * 0.44).round() as u8,
-            ((primary[2] as f32) * 0.44).round() as u8,
+            dr.round().clamp(0.0, 255.0) as u8,
+            dg.round().clamp(0.0, 255.0) as u8,
+            db.round().clamp(0.0, 255.0) as u8,
         ];
-        let card_r = ((primary[0] as f32) * 0.90).round() as u8;
-        let card_g = ((primary[1] as f32) * 0.90).round() as u8;
-        let card_b = ((primary[2] as f32) * 0.90).round() as u8;
-        let border_r = ((primary[0] as f32) * 0.48).round() as u8;
-        let border_g = ((primary[1] as f32) * 0.48).round() as u8;
-        let border_b = ((primary[2] as f32) * 0.48).round() as u8;
+
+        let card_r = ((raw[0] as f32) * 0.90).round() as u8;
+        let card_g = ((raw[1] as f32) * 0.90).round() as u8;
+        let card_b = ((raw[2] as f32) * 0.90).round() as u8;
+        let border_r = ((raw[0] as f32) * 0.48).round() as u8;
+        let border_g = ((raw[1] as f32) * 0.48).round() as u8;
+        let border_b = ((raw[2] as f32) * 0.48).round() as u8;
 
         Self {
             label: label.to_string(),
-            hex: format!("#{:02x}{:02x}{:02x}", primary[0], primary[1], primary[2]),
+            hex: format!("#{:02x}{:02x}{:02x}", raw[0], raw[1], raw[2]),
             primary,
             dark,
             card_bg: format!("#{:02x}{:02x}{:02x}", card_r, card_g, card_b),
@@ -236,15 +280,15 @@ pub fn parse_hex_rgb(hex: &str) -> Option<[u8; 3]> {
 /// 10 classic & vibrant preset suit colors (first 5 match the 5-player Teslatron roster)
 pub const SUIT_PRESETS: [(&str, &str); 10] = [
     ("Green", "#1ea338"),
-    ("Blue", "#1c3fe6"),
+    ("Blue", "#1c52e8"),
     ("Red", "#df1b1b"),
     ("Magenta", "#e81bb0"),
-    ("Yellow", "#e6d318"),
+    ("Yellow", "#f2d418"),
     ("Cyan", "#14b8d4"),
     ("Orange", "#f07418"),
     ("Purple", "#8e2be2"),
-    ("White", "#d8e2e8"),
-    ("Charcoal", "#485258"),
+    ("White", "#e4ecf2"),
+    ("Charcoal", "#525c66"),
 ];
 
 pub fn default_seat_suit(index: usize) -> SuitColor {
