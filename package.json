@@ -1,24 +1,17 @@
 {
   "name": "teslatron",
-  "version": "1.0.0",
-  "description": "A faithful browser-based recreation of the classic early 2000s Java Applet arena bomber game.",
+  "version": "2.0.0",
+  "description": "100% Rust + WebAssembly restoration of the classic Ninja Games Teslatron arena bomber game.",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+    "build:wasm": "bash ./build.sh",
+    "test:rust": "cargo test",
+    "dev": "bash ./build.sh && python3 -m http.server 5173 --bind 127.0.0.1",
+    "build": "bash ./build.sh"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/jine/teslatron.git"
-  },
-  "keywords": ["game", "bomberman", "retro", "pixel-art", "arena"],
+  "keywords": ["game", "bomberman", "retro", "rust", "wasm", "webassembly", "teslatron"],
   "author": "Reverse Engineering Project",
   "license": "MIT",
-  "bugs": {
-    "url": "https://github.com/jine/teslatron/issues"
-  },
-  "homepage": "https://github.com/jine/teslatron#readme",
   "devDependencies": {
     "vite": "^7.3.1"
   }

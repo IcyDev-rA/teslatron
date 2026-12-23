@@ -1,0 +1,272 @@
+use crate::config::{
+    AvatarRecipe, Difficulty, Direction, Palette, PowerUpType, BASE_SPEED, BOMB_FUSE, CHAIN_DELAY,
+    EXPLOSION_DURATION, MAX_BOMBS, MAX_LIVES, MAX_RANGE, MAX_SPEED_LVL, SPEED_STEP, START_BOMBS,
+    START_LIVES, START_RANGE, START_SPEED_LVL,
+};
+
+#[derive(Debug, Clone)]
+pub struct SeatConfig {
+    pub id: u32,
+    pub name: String,
+    pub is_bot: bool,
+    pub is_host: bool,
+    pub local_player_index: Option<u8>, // Some(0) = P1, Some(1) = P2, None = Bot
+    pub difficulty: Difficulty,
+    pub palette: Palette,
+    pub avatar: AvatarRecipe,
+}
+
+#[derive(Debug, Clone)]
+pub struct BotAiState {
+    pub think_timer: f64,
+    pub target_dir: Option<Direction>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Player {
+    pub id: u32,
+    pub seat_index: usize,
+    pub name: String,
+    pub palette: Palette,
+    pub avatar: AvatarRecipe,
+    pub is_bot: bool,
+    pub local_player_index: Option<u8>,
+    pub difficulty: Difficulty,
+
+    pub x: f64,
+    pub y: f64,
+    pub direction: Direction,
+    pub is_moving: bool,
+    pub walk_phase: f64,
+
+    pub max_bombs: u8,
+    pub active_bombs: u8,
+    pub bomb_range: u8,
+    pub lives: u8,
+    pub speed_level: u8,
+
+    pub alive: bool,
+    pub death_pos: Option<(f64, f64)>,
+    pub invuln_timer: f64,
+    pub hurt_flash: f64,
+    pub eliminations: u32,
+
+    pub ai: BotAiState,
+}
+
+impl Player {
+    pub fn from_seat(seat: &SeatConfig, seat_index: usize, sx: i32, sy: i32, dir: Direction, initial_delay: f64) -> Self {
+        Self {
+            id: seat.id,
+            seat_index,
+            name: seat.name.clone(),
+            palette: seat.palette,
+            avatar: seat.avatar.clone(),
+            is_bot: seat.is_bot,
+            local_player_index: seat.local_player_index,
+            difficulty: seat.difficulty,
+            x: sx as f64,
+            y: sy as f64,
+            direction: dir,
+            is_moving: false,
+            walk_phase: 0.0,
+            max_bombs: START_BOMBS,
+            active_bombs: 0,
+            bomb_range: START_RANGE,
+            lives: START_LIVES,
+            speed_level: START_SPEED_LVL,
+            alive: true,
+            death_pos: None,
+            invuln_timer: 0.0,
+            hurt_flash: 0.0,
+            eliminations: 0,
+            ai: BotAiState {
+                think_timer: initial_delay,
+                target_dir: None,
+            },
+        }
+    }
+
+    pub fn speed(&self) -> f64 {
+        BASE_SPEED + ((self.speed_level.saturating_sub(1)) as f64) * SPEED_STEP
+    }
+
+    pub fn tile_x(&self) -> i32 {
+        self.x.round() as i32
+    }
+
+    pub fn tile_y(&self) -> i32 {
+        self.y.round() as i32
+    }
+
+    pub fn collect_powerup(&mut self, kind: PowerUpType) {
+        match kind {
+            PowerUpType::Bomb => self.max_bombs = (self.max_bombs + 1).min(MAX_BOMBS),
+            PowerUpType::Lightning => self.bomb_range = (self.bomb_range + 1).min(MAX_RANGE),
+            PowerUpType::Boot => self.speed_level = (self.speed_level + 1).min(MAX_SPEED_LVL),
+            PowerUpType::Heart => self.lives = (self.lives + 1).min(MAX_LIVES),
+        }
+    }
+
+    pub fn walk_frame(&self) -> usize {
+        if !self.is_moving {
+            return 0;
+        }
+        const CYCLE: [usize; 4] = [1, 0, 2, 0];
+        CYCLE[(self.walk_phase as usize) % CYCLE.len()]
+    }
+
+    pub fn is_blink_dim(&self) -> bool {
+        self.invuln_timer > 0.0 && ((self.invuln_timer * 14.0) as i32) % 2 == 0
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Bomb {
+    pub x: i32,
+    pub y: i32,
+    pub owner_id: u32,
+    pub range: u8,
+    pub fuse: f64,
+    pub max_fuse: f64,
+    pub chain_timer: Option<f64>,
+    pub exploded: bool,
+    pub pass_through_ids: Vec<u32>,
+}
+
+impl Bomb {
+    pub fn new(x: i32, y: i32, owner_id: u32, range: u8, players: &[Player]) -> Self {
+        let pass_through_ids = players
+            .iter()
+            .filter(|p| p.alive && (p.x - x as f64).abs() < 0.85 && (p.y - y as f64).abs() < 0.85)
+            .map(|p| p.id)
+            .collect();
+        Self {
+            x,
+            y,
+            owner_id,
+            range,
+            fuse: BOMB_FUSE,
+            max_fuse: BOMB_FUSE,
+            chain_timer: None,
+            exploded: false,
+            pass_through_ids,
+        }
+    }
+
+    pub fn can_pass(&self, player_id: u32) -> bool {
+        self.pass_through_ids.contains(&player_id)
+    }
+
+    pub fn trigger_chain(&mut self) {
+        if !self.exploded && self.chain_timer.is_none() {
+            self.chain_timer = Some(CHAIN_DELAY);
+        }
+    }
+
+    pub fn sprite_index(&self) -> usize {
+        let progress = 1.0 - self.fuse.max(0.0) / self.max_fuse;
+        let freq = 4.0 + progress * 14.0;
+        let phase = ((self.max_fuse - self.fuse) * freq) as i32;
+        if phase % 2 == 0 {
+            0
+        } else if progress > 0.65 {
+            2
+        } else {
+            1
+        }
+    }
+
+    pub fn scale(&self) -> f64 {
+        let progress = 1.0 - self.fuse.max(0.0) / self.max_fuse;
+        if progress < 0.55 {
+            return 1.0;
+        }
+        let pulse = ((self.max_fuse - self.fuse) * 26.0).sin() * 0.06 * ((progress - 0.55) / 0.45);
+        1.0 + pulse
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ExplosionRay {
+    pub dx: i32,
+    pub dy: i32,
+    pub vertical: bool,
+    pub length: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct Explosion {
+    pub x: i32,
+    pub y: i32,
+    pub owner_id: u32,
+    pub timer: f64,
+    pub duration: f64,
+    pub seed: u32,
+    pub tiles: Vec<(i32, i32)>,
+    pub rays: Vec<ExplosionRay>,
+}
+
+impl Explosion {
+    pub fn new(x: i32, y: i32, owner_id: u32, seed: u32, tiles: Vec<(i32, i32)>, rays: Vec<ExplosionRay>) -> Self {
+        Self {
+            x,
+            y,
+            owner_id,
+            timer: EXPLOSION_DURATION,
+            duration: EXPLOSION_DURATION,
+            seed,
+            tiles,
+            rays,
+        }
+    }
+
+    pub fn progress(&self) -> f64 {
+        1.0 - self.timer.max(0.0) / self.duration
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PowerUp {
+    pub x: i32,
+    pub y: i32,
+    pub kind: PowerUpType,
+    pub freshly_spawned: bool,
+    pub age: f64,
+    pub protected_timer: f64,
+}
+
+impl PowerUp {
+    pub fn new(x: i32, y: i32, kind: PowerUpType, freshly_spawned: bool) -> Self {
+        Self {
+            x,
+            y,
+            kind,
+            freshly_spawned,
+            age: 0.0,
+            protected_timer: if freshly_spawned { 0.65 } else { 0.0 },
+        }
+    }
+
+    pub fn update(&mut self, dt: f64) {
+        self.age += dt;
+        if self.protected_timer > 0.0 {
+            self.protected_timer -= dt;
+            if self.protected_timer <= 0.0 {
+                self.freshly_spawned = false;
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Spark {
+    pub x: f64,
+    pub y: f64,
+    pub vx: f64,
+    pub vy: f64,
+    pub life: f64,
+    pub max_life: f64,
+    pub size: f64,
+    pub white: bool,
+}

@@ -32,3 +32,6 @@ build/
 !docs/*.png
 !docs/*.jpg
 !docs/*.gif
+
+# Rust
+target/
