@@ -215,9 +215,12 @@ impl App {
         (roster_dirty, should_return_lobby)
     }
 
-    pub(super) fn start_match(&mut self) {
+    pub(super) fn start_match(&mut self, use_map_vote: bool) {
         if self.room.seats.len() < 2 {
             return;
+        }
+        if use_map_vote {
+            self.room.resolve_match_map();
         }
         self.demo_game = None;
         self.demo_canvas = None;
@@ -256,6 +259,7 @@ impl App {
         self.roster_dom.clear();
         self.inline_chat_open = false;
         self.input.clear();
+        self.room.map_votes.clear_all();
         if let Some(body) = self.doc.body() {
             let _ = body.class_list().remove_1("in-match");
         }
@@ -283,9 +287,9 @@ impl App {
                 ),
             ),
             View::Lobby => (
-                format!("Teslatron — Match Lobby ({})", self.room.map_id.name()),
+                format!("Teslatron — Match Lobby ({})", self.room.vote_summary_label()),
                 "Teslatron | Lobby",
-                "Click bot faces/colors to customize · START GAME when ready".to_string(),
+                "Vote for a map (0 votes = Random) · Click bot faces/colors to edit".to_string(),
             ),
             View::Lab => (
                 "Teslatron — Character Lab".to_string(),

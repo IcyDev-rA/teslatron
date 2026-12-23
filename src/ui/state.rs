@@ -6,7 +6,7 @@ use crate::config::{
     bot_face_preset, default_seat_suit, Difficulty, FaceConfig, SuitColor, FACE_COUNT, SUIT_PRESETS,
 };
 use crate::entities::SeatConfig;
-use crate::maps::MapId;
+use crate::maps::{MapId, MapVoteBox, MapVoteOutcome};
 use crate::profile::UserProfile;
 use crate::rng::Rng;
 use crate::sprites::SpriteAtlas;
@@ -37,10 +37,12 @@ pub struct RosterItemDom {
     pub was_alive: bool,
 }
 
-/// Encapsulated Match Lobby state & seat management operations.
+/// Encapsulated Match Lobby state, seat management, and map voting ballot box.
 pub struct RoomState {
     pub name: String,
     pub map_id: MapId,
+    pub map_votes: MapVoteBox,
+    pub active_voter_seat_id: u32,
     pub max_players: usize,
     pub difficulty: Difficulty,
     pub duration_mins: u32, // 4 (Arcade) or 20 (Classic 2000s applet)
@@ -72,6 +74,8 @@ impl RoomState {
         let mut room = Self {
             name: format!("{}'s Arena", profile.name),
             map_id: MapId::Standard,
+            map_votes: MapVoteBox::new(),
+            active_voter_seat_id: 1,
             max_players: 4,
             difficulty: Difficulty::Classic,
             duration_mins: 4,
@@ -159,9 +163,19 @@ impl RoomState {
         atlas.ensure_robot_set(doc, &suit);
     }
 
+    pub fn set_max_players(&mut self, max_players: usize) {
+        self.max_players = max_players.clamp(2, 5);
+        if self.seats.len() > self.max_players {
+            self.seats.truncate(self.max_players);
+        }
+        self.sync_vote_seats();
+    }
+
     pub fn remove_seat(&mut self, seat_id: u32) {
         if let Some(pos) = self.seats.iter().position(|s| s.id == seat_id && !s.is_host) {
             let removed = self.seats.remove(pos);
+            self.map_votes.clear_seat(seat_id);
+            self.sync_vote_seats();
             self.push_chat(true, None, format!("{} left the room.", removed.name));
         }
     }
@@ -172,6 +186,106 @@ impl RoomState {
             if s.is_bot {
                 s.difficulty = difficulty;
             }
+        }
+    }
+
+    pub fn toggle_vote_for_active(&mut self, map: MapId) {
+        self.sync_vote_seats();
+        let voter_id = self.active_voter_seat_id;
+        let voter_name = self
+            .seats
+            .iter()
+            .find(|s| s.id == voter_id)
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| "Host".into());
+        match self.map_votes.toggle_vote(voter_id, map) {
+            Some(chosen) => {
+                self.push_chat(true, None, format!("{voter_name} voted for {}.", chosen.name()));
+            }
+            None => {
+                self.push_chat(true, None, format!("{voter_name} cleared their map vote."));
+            }
+        }
+    }
+
+    pub fn bots_cast_votes(&mut self) {
+        let mut rng = Rng::from_entropy();
+        let mut voted_count = 0usize;
+        for seat in &self.seats {
+            if seat.is_bot {
+                let pick = MapId::ALL[rng.gen_range(MapId::ALL.len())];
+                self.map_votes.set_vote(seat.id, pick);
+                voted_count += 1;
+            }
+        }
+        if voted_count > 0 {
+            self.push_chat(
+                true,
+                None,
+                format!("{} bot{} cast map votes.", voted_count, if voted_count == 1 { "" } else { "s" }),
+            );
+        }
+    }
+
+    pub fn clear_map_votes(&mut self) {
+        if self.map_votes.total_votes() > 0 {
+            self.map_votes.clear_all();
+            self.push_chat(true, None, "Map votes cleared — Random map active.".into());
+        }
+    }
+
+    pub fn resolve_match_map(&mut self) -> MapVoteOutcome {
+        self.sync_vote_seats();
+        let mut rng = Rng::from_entropy();
+        let outcome = self.map_votes.resolve(&mut rng);
+        self.map_id = outcome.map_id();
+        match outcome {
+            MapVoteOutcome::Random(m) => {
+                self.push_chat(true, None, format!("No votes — random map selected: {}!", m.name()));
+            }
+            MapVoteOutcome::Winner(m, n) => {
+                self.push_chat(
+                    true,
+                    None,
+                    format!(
+                        "Map vote winner: {} ({n} vote{}).",
+                        m.name(),
+                        if n == 1 { "" } else { "s" }
+                    ),
+                );
+            }
+            MapVoteOutcome::TieBreak(m, n) => {
+                self.push_chat(
+                    true,
+                    None,
+                    format!("Map vote tie-break ({n} each) — selected: {}!", m.name()),
+                );
+            }
+        }
+        outcome
+    }
+
+    pub fn vote_summary_label(&self) -> String {
+        let (best, leaders) = self.map_votes.leaders();
+        if best == 0 || leaders.is_empty() {
+            "Random Map (0 votes)".to_string()
+        } else if leaders.len() == 1 {
+            format!(
+                "{} ({best} vote{})",
+                leaders[0].name(),
+                if best == 1 { "" } else { "s" }
+            )
+        } else {
+            let names: Vec<&str> = leaders.iter().map(|m| m.name()).collect();
+            format!("Tie: {} ({best} each)", names.join(" / "))
+        }
+    }
+
+    pub fn sync_vote_seats(&mut self) {
+        let valid_ids: Vec<u32> = self.seats.iter().map(|s| s.id).collect();
+        self.map_votes.retain_seats(&valid_ids);
+        if !valid_ids.contains(&self.active_voter_seat_id) {
+            self.active_voter_seat_id = self.seats.first().map(|s| s.id).unwrap_or(1);
         }
     }
 

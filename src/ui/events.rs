@@ -275,12 +275,12 @@ impl App {
             }
             "quick-match" => {
                 self.sound.play_ui_click();
-                self.room.map_id = MapId::Standard;
+                self.room.map_votes.clear_all();
                 self.room.max_players = self.room.max_players.max(4);
                 while self.room.seats.len() < 4 {
                     self.room.add_bot(&mut self.atlas, &self.doc);
                 }
-                self.start_match();
+                self.start_match(true);
             }
             "toggle-demo-pause" => {
                 self.demo_paused = !self.demo_paused;
@@ -291,10 +291,7 @@ impl App {
             "lobby-set-max" => {
                 if let Ok(n) = val.parse::<usize>() {
                     self.sound.play_ui_click();
-                    self.room.max_players = n.clamp(2, 5);
-                    if self.room.seats.len() > self.room.max_players {
-                        self.room.seats.truncate(self.room.max_players);
-                    }
+                    self.room.set_max_players(n);
                     self.render_all();
                 }
             }
@@ -310,9 +307,26 @@ impl App {
                     self.render_all();
                 }
             }
-            "lobby-set-map" => {
+            "lobby-vote-map" => {
                 self.sound.play_ui_click();
-                self.room.map_id = MapId::from_slug(&val);
+                self.room.toggle_vote_for_active(MapId::from_slug(&val));
+                self.render_all();
+            }
+            "lobby-set-voter" => {
+                if let Ok(seat_id) = val.parse::<u32>() {
+                    self.sound.play_ui_click();
+                    self.room.active_voter_seat_id = seat_id;
+                    self.render_all();
+                }
+            }
+            "lobby-bots-vote" => {
+                self.sound.play_ui_click();
+                self.room.bots_cast_votes();
+                self.render_all();
+            }
+            "lobby-clear-votes" => {
+                self.sound.play_ui_click();
+                self.room.clear_map_votes();
                 self.render_all();
             }
             "lobby-add-bot" => {
@@ -362,7 +376,8 @@ impl App {
                 }
                 self.sound.play_chat_pop();
             }
-            "start-match" | "rematch" => self.start_match(),
+            "start-match" => self.start_match(true),
+            "rematch" => self.start_match(true),
             "exit-to-lobby" => {
                 self.sound.play_ui_click();
                 self.exit_match_to_lobby();

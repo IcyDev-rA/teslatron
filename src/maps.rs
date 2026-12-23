@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::config::{PowerUpType, Tile, GRID_H, GRID_W};
 use crate::rng::Rng;
 
@@ -222,5 +224,180 @@ impl Grid {
             pop.timer -= dt;
         }
         self.pop_effects.retain(|p| p.timer > 0.0);
+    }
+}
+
+/// Resolution result from a lobby map vote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MapVoteOutcome {
+    /// No votes were cast; a random map from `MapId::ALL` was selected.
+    Random(MapId),
+    /// A single map led the tally.
+    Winner(MapId, usize),
+    /// Multiple maps tied for the lead; a winner was chosen randomly among the tied leaders.
+    TieBreak(MapId, usize),
+}
+
+impl MapVoteOutcome {
+    pub fn map_id(self) -> MapId {
+        match self {
+            Self::Random(m) | Self::Winner(m, _) | Self::TieBreak(m, _) => m,
+        }
+    }
+}
+
+/// Encapsulated lobby ballot box: players vote for a map (re-clicking un-votes),
+/// and starting with zero votes picks randomly among all classic maps.
+#[derive(Debug, Clone, Default)]
+pub struct MapVoteBox {
+    votes: HashMap<u32, MapId>,
+}
+
+impl MapVoteBox {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Casts a vote for `map`, or removes it if `seat_id` already voted for `map`.
+    pub fn toggle_vote(&mut self, seat_id: u32, map: MapId) -> Option<MapId> {
+        if self.votes.get(&seat_id) == Some(&map) {
+            self.votes.remove(&seat_id);
+            None
+        } else {
+            self.votes.insert(seat_id, map);
+            Some(map)
+        }
+    }
+
+    pub fn set_vote(&mut self, seat_id: u32, map: MapId) {
+        self.votes.insert(seat_id, map);
+    }
+
+    pub fn clear_seat(&mut self, seat_id: u32) {
+        self.votes.remove(&seat_id);
+    }
+
+    pub fn retain_seats(&mut self, valid_ids: &[u32]) {
+        self.votes.retain(|id, _| valid_ids.contains(id));
+    }
+
+    pub fn clear_all(&mut self) {
+        self.votes.clear();
+    }
+
+    pub fn total_votes(&self) -> usize {
+        self.votes.len()
+    }
+
+    pub fn vote_for_seat(&self, seat_id: u32) -> Option<MapId> {
+        self.votes.get(&seat_id).copied()
+    }
+
+    pub fn count_for(&self, map: MapId) -> usize {
+        self.votes.values().filter(|&&m| m == map).count()
+    }
+
+    pub fn voters_for(&self, map: MapId) -> Vec<u32> {
+        let mut ids: Vec<u32> = self
+            .votes
+            .iter()
+            .filter_map(|(&id, &m)| if m == map { Some(id) } else { None })
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// Returns `(highest_vote_count, leading_maps)` in canonical `MapId::ALL` order.
+    pub fn leaders(&self) -> (usize, Vec<MapId>) {
+        let mut best = 0usize;
+        let mut leaders = Vec::new();
+        for m in MapId::ALL {
+            let c = self.count_for(m);
+            if c > best {
+                best = c;
+                leaders.clear();
+                leaders.push(m);
+            } else if c > 0 && c == best {
+                leaders.push(m);
+            }
+        }
+        (best, leaders)
+    }
+
+    pub fn resolve(&self, rng: &mut Rng) -> MapVoteOutcome {
+        let (best, leaders) = self.leaders();
+        if best == 0 || leaders.is_empty() {
+            let chosen = MapId::ALL[rng.gen_range(MapId::ALL.len())];
+            MapVoteOutcome::Random(chosen)
+        } else if leaders.len() == 1 {
+            MapVoteOutcome::Winner(leaders[0], best)
+        } else {
+            let chosen = leaders[rng.gen_range(leaders.len())];
+            MapVoteOutcome::TieBreak(chosen, best)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_votes_picks_random_across_all_maps() {
+        let box_empty = MapVoteBox::new();
+        let mut seen = [false; 4];
+        for seed in 1..200 {
+            let mut rng = Rng::from_seed(seed);
+            let outcome = box_empty.resolve(&mut rng);
+            let MapVoteOutcome::Random(m) = outcome else {
+                panic!("expected Random when no votes cast, got {outcome:?}");
+            };
+            let idx = MapId::ALL.iter().position(|&x| x == m).unwrap();
+            seen[idx] = true;
+        }
+        assert!(seen.iter().all(|&s| s), "random fallback should reach all 4 maps");
+    }
+
+    #[test]
+    fn majority_vote_wins_and_toggle_clears_back_to_random() {
+        let mut box_votes = MapVoteBox::new();
+        assert_eq!(box_votes.toggle_vote(1, MapId::Hearts), Some(MapId::Hearts));
+        assert_eq!(box_votes.count_for(MapId::Hearts), 1);
+
+        let mut rng = Rng::from_seed(42);
+        assert_eq!(
+            box_votes.resolve(&mut rng),
+            MapVoteOutcome::Winner(MapId::Hearts, 1)
+        );
+
+        // Clicking same map again un-votes -> back to Random
+        assert_eq!(box_votes.toggle_vote(1, MapId::Hearts), None);
+        assert_eq!(box_votes.total_votes(), 0);
+        assert!(matches!(box_votes.resolve(&mut rng), MapVoteOutcome::Random(_)));
+    }
+
+    #[test]
+    fn tied_votes_break_only_among_tied_leaders() {
+        let mut box_votes = MapVoteBox::new();
+        box_votes.set_vote(1, MapId::Walls);
+        box_votes.set_vote(2, MapId::OnePassage);
+
+        for seed in 1..60 {
+            let mut rng = Rng::from_seed(seed);
+            match box_votes.resolve(&mut rng) {
+                MapVoteOutcome::TieBreak(m, 1) => {
+                    assert!(matches!(m, MapId::Walls | MapId::OnePassage));
+                }
+                other => panic!("expected TieBreak(Walls|OnePassage, 1), got {other:?}"),
+            }
+        }
+
+        // Removing seat 2 leaves Walls as sole winner
+        box_votes.clear_seat(2);
+        let mut rng = Rng::from_seed(7);
+        assert_eq!(
+            box_votes.resolve(&mut rng),
+            MapVoteOutcome::Winner(MapId::Walls, 1)
+        );
     }
 }

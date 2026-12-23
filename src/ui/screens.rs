@@ -139,9 +139,13 @@ impl App {
     // SCREEN 2: REIMAGINED CLASSIC APPLET LOBBY & MAP ROOM
     // -------------------------------------------------------------------------
     pub(super) fn render_lobby_screen(&mut self, body: &Element) {
+        self.room.sync_vote_seats();
         let has_open = self.room.seats.len() < self.room.max_players;
         let has_p2 = self.room.seats.iter().any(|s| s.local_player_index == Some(1));
+        let has_bots = self.room.seats.iter().any(|s| s.is_bot);
         let can_start = self.room.seats.len() >= 2;
+        let total_votes = self.room.map_votes.total_votes();
+        let (best_votes, leaders) = self.room.map_votes.leaders();
 
         let mut seats_html = String::new();
         for i in 0..self.room.max_players {
@@ -152,7 +156,7 @@ impl App {
                     ((seat.suit.primary[1] as f32) * 0.58) as u8,
                     ((seat.suit.primary[2] as f32) * 0.58) as u8,
                 );
-                let role_txt = if seat.is_host {
+                let base_role = if seat.is_host {
                     "You · Host (Arrows + Space)"
                 } else if seat.local_player_index == Some(1) {
                     "Local Player 2 (WASD + Shift/E)"
@@ -162,6 +166,10 @@ impl App {
                         Difficulty::Smart => "CPU · Smart AI",
                         Difficulty::Ruthless => "CPU · Ruthless AI",
                     }
+                };
+                let role_txt = match self.room.map_votes.vote_for_seat(seat.id) {
+                    Some(voted) => format!("{base_role} · Vote: {}", voted.name()),
+                    None => base_role.to_string(),
                 };
                 let (face_attr, right_btns) = if seat.is_host {
                     (
@@ -195,7 +203,7 @@ impl App {
                     face_attr = face_attr,
                     i = i,
                     name = escape_html(&seat.name),
-                    role = role_txt,
+                    role = escape_html(&role_txt),
                     btn = right_btns,
                 ));
             } else {
@@ -214,16 +222,88 @@ impl App {
 
         let mut map_cards = String::new();
         for m in MapId::ALL {
+            let count = self.room.map_votes.count_for(m);
+            let is_leader = best_votes > 0 && leaders.contains(&m);
+            let my_vote = self
+                .room
+                .map_votes
+                .vote_for_seat(self.room.active_voter_seat_id)
+                == Some(m);
+            let mut pips_html = String::new();
+            for voter_id in self.room.map_votes.voters_for(m) {
+                if let Some(seat) = self.room.seats.iter().find(|s| s.id == voter_id) {
+                    pips_html.push_str(&format!(
+                        r#"<span class="vote-pip" style="background:{hex};" title="{name}"></span>"#,
+                        hex = escape_html(&seat.suit.hex),
+                        name = escape_html(&seat.name),
+                    ));
+                }
+            }
+            let badge = if count > 0 {
+                format!(r#"<span class="vote-count-badge">{count}</span>"#)
+            } else {
+                String::new()
+            };
             map_cards.push_str(&format!(
-                r#"<button type="button" class="map-card-btn {sel}" data-action="lobby-set-map" data-val="{slug}">
+                r#"<button type="button" class="map-card-btn {sel} {mine}" data-action="lobby-vote-map" data-val="{slug}" title="{desc}">
                   <canvas class="map-card-canvas" data-preview-map="{slug}" width="195" height="165"></canvas>
-                  <span class="map-card-name">{name}</span>
+                  <div class="map-card-foot">
+                    <span class="map-card-name">{name}</span>
+                    <span class="map-card-votes">{pips}{badge}</span>
+                  </div>
                 </button>"#,
-                sel = if self.room.map_id == m { "selected" } else { "" },
+                sel = if is_leader { "selected" } else { "" },
+                mine = if my_vote { "my-vote" } else { "" },
                 slug = m.slug(),
+                desc = escape_html(m.description()),
                 name = escape_html(m.name()),
+                pips = pips_html,
+                badge = badge,
             ));
         }
+
+        // Voter bar above the 2x2 map grid
+        let voter_left = if has_p2 {
+            let mut btns = String::from(r#"<span class="vote-bar-label">Vote as:</span>"#);
+            for seat in &self.room.seats {
+                if !seat.is_bot {
+                    let active = if seat.id == self.room.active_voter_seat_id {
+                        "selected"
+                    } else {
+                        ""
+                    };
+                    let lbl = if seat.is_host { "You" } else { "P2" };
+                    btns.push_str(&format!(
+                        r#"<button type="button" class="btn-mini {active}" data-action="lobby-set-voter" data-val="{sid}">{lbl}</button>"#,
+                        active = active,
+                        sid = seat.id,
+                        lbl = lbl,
+                    ));
+                }
+            }
+            btns
+        } else {
+            r#"<span class="vote-bar-label">Click a map to vote (re-click to clear)</span>"#.to_string()
+        };
+
+        let bots_vote_btn = if has_bots {
+            r#"<button type="button" class="btn-mini" data-action="lobby-bots-vote" title="Let bots cast random map votes">Bots Vote</button>"#
+        } else {
+            ""
+        };
+        let clear_votes_btn = if total_votes > 0 {
+            r#"<button type="button" class="btn-mini" data-action="lobby-clear-votes" title="Clear all votes for Random map">Clear</button>"#
+        } else {
+            ""
+        };
+
+        let vote_head_sub = if total_votes == 0 {
+            "No votes = Random map".to_string()
+        } else if leaders.len() == 1 {
+            leaders[0].description().to_string()
+        } else {
+            "Tied votes break randomly".to_string()
+        };
 
         let mut max_btns = String::new();
         for n in 2..=5 {
@@ -238,7 +318,7 @@ impl App {
             r##"
             <div class="applet-subscreen">
               <div class="applet-toolbar">
-                <h2>Match Lobby · <span style="color:var(--action-red);">{map_name}</span></h2>
+                <h2>Match Lobby · <span style="color:var(--action-red);">{vote_summary}</span></h2>
                 <div style="display:flex; gap:6px;">
                   {fill_btn}
                   {p2_btn}
@@ -294,10 +374,14 @@ impl App {
                 <div class="lobby-right-col">
                   <div class="applet-panel">
                     <div class="applet-panel-head">
-                      <span>Select Classic Map</span>
-                      <span class="head-sub">{map_desc}</span>
+                      <span>Vote for Map</span>
+                      <span class="head-sub">{vote_head_sub}</span>
                     </div>
                     <div class="applet-panel-body">
+                      <div class="map-vote-bar">
+                        <div class="map-vote-bar-left">{voter_left}</div>
+                        <div class="map-vote-bar-right">{bots_vote_btn}{clear_votes_btn}</div>
+                      </div>
                       <div class="map-grid-2x2">{map_cards}</div>
                     </div>
                   </div>
@@ -319,7 +403,7 @@ impl App {
               </div>
             </div>
             "##,
-            map_name = escape_html(self.room.map_id.name()),
+            vote_summary = escape_html(&self.room.vote_summary_label()),
             fill_btn = if has_open {
                 r#"<button type="button" class="btn-mini" data-action="lobby-fill-bots">+ Fill Bots</button>"#
             } else {
@@ -340,7 +424,10 @@ impl App {
             cur = self.room.seats.len(),
             max = self.room.max_players,
             seats_html = seats_html,
-            map_desc = escape_html(self.room.map_id.description()),
+            vote_head_sub = escape_html(&vote_head_sub),
+            voter_left = voter_left,
+            bots_vote_btn = bots_vote_btn,
+            clear_votes_btn = clear_votes_btn,
             map_cards = map_cards,
             dis = if can_start { "" } else { "disabled" },
         ));
