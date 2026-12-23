@@ -114,13 +114,18 @@ impl<'a> ArenaRenderer<'a> {
 
         self.draw_tiles(&grid, cell_w, cell_h);
 
-        for &(px, py, _) in &map_id.preset_powerups() {
+        for &(px, py, kind) in &map_id.preset_powerups() {
+            let sprite = if kind == crate::config::PowerUpType::Heart {
+                &self.atlas.heart_hud
+            } else {
+                self.atlas.powerup_sprite(kind, 0)
+            };
             let _ = self.ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
-                &self.atlas.heart_hud,
-                (px as f64) * cell_w + cell_w * 0.14,
-                (py as f64) * cell_h + cell_h * 0.16,
-                cell_w * 0.72,
-                cell_h * 0.66,
+                sprite,
+                (px as f64) * cell_w + cell_w * 0.08,
+                (py as f64) * cell_h + cell_h * 0.08,
+                cell_w * 0.84,
+                cell_h * 0.84,
             );
         }
     }

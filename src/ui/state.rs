@@ -339,10 +339,15 @@ impl RoomState {
 
     pub fn bots_cast_votes(&mut self) {
         let mut rng = Rng::from_entropy();
+        let pool: &[MapId] = if self.custom_rules == CustomRules::pure_classic() {
+            &MapId::CLASSIC
+        } else {
+            &MapId::ALL
+        };
         let mut voted_count = 0usize;
         for seat in &self.seats {
             if seat.is_bot {
-                let pick = MapId::ALL[rng.gen_range(MapId::ALL.len())];
+                let pick = pool[rng.gen_range(pool.len())];
                 self.map_votes.set_vote(seat.id, pick);
                 voted_count += 1;
             }
@@ -366,18 +371,32 @@ impl RoomState {
     pub fn resolve_match_map(&mut self) -> MapVoteOutcome {
         self.sync_vote_seats();
         let mut rng = Rng::from_entropy();
-        let outcome = self.map_votes.resolve(&mut rng);
+        let pool: &[MapId] = if self.custom_rules == CustomRules::pure_classic() {
+            &MapId::CLASSIC
+        } else {
+            &MapId::ALL
+        };
+        let outcome = self.map_votes.resolve_with_pool(&mut rng, pool);
         self.map_id = outcome.map_id();
+        let era_tag = if self.map_id.is_custom() {
+            " [Modern]"
+        } else {
+            " [Classic]"
+        };
         match outcome {
             MapVoteOutcome::Random(m) => {
-                self.push_chat(true, None, format!("No votes — random map selected: {}!", m.name()));
+                self.push_chat(
+                    true,
+                    None,
+                    format!("No votes — random map selected: {}{era_tag}!", m.name()),
+                );
             }
             MapVoteOutcome::Winner(m, n) => {
                 self.push_chat(
                     true,
                     None,
                     format!(
-                        "Map vote winner: {} ({n} vote{}).",
+                        "Map vote winner: {}{era_tag} ({n} vote{}).",
                         m.name(),
                         if n == 1 { "" } else { "s" }
                     ),
@@ -387,7 +406,7 @@ impl RoomState {
                 self.push_chat(
                     true,
                     None,
-                    format!("Map vote tie-break ({n} each) — selected: {}!", m.name()),
+                    format!("Map vote tie-break ({n} each) — selected: {}{era_tag}!", m.name()),
                 );
             }
         }

@@ -3,21 +3,78 @@ use std::collections::HashMap;
 use crate::config::{PowerUpType, Tile, GRID_H, GRID_W};
 use crate::rng::Rng;
 
+/// Distinguishes original 2002 Ninja Games maps from [CUSTOM FEATURE] Modern restoration maps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MapEra {
+    /// Original early-2000s Ninja Games Teslatron map.
+    Classic,
+    /// [CUSTOM FEATURE] Modern custom arena layout created for this restoration.
+    Modern,
+}
+
+impl MapEra {
+    pub fn label(self) -> &'static str {
+        match self {
+            MapEra::Classic => "Classic",
+            MapEra::Modern => "Modern",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MapId {
+    // --- Classic 2002 Ninja Games Maps ---
     Standard,
     OnePassage,
     Walls,
     Hearts,
+    // --- [CUSTOM FEATURE] Modern Restoration Maps ---
+    Crossfire,
+    Citadel,
+    SpiralMaze,
+    VoltVault,
 }
 
 impl MapId {
-    pub const ALL: [MapId; 4] = [
+    pub const CLASSIC: [MapId; 4] = [
         MapId::Standard,
         MapId::OnePassage,
         MapId::Walls,
         MapId::Hearts,
     ];
+
+    /// [CUSTOM FEATURE] 4 custom Modern arena layouts.
+    pub const MODERN: [MapId; 4] = [
+        MapId::Crossfire,
+        MapId::Citadel,
+        MapId::SpiralMaze,
+        MapId::VoltVault,
+    ];
+
+    pub const ALL: [MapId; 8] = [
+        MapId::Standard,
+        MapId::OnePassage,
+        MapId::Walls,
+        MapId::Hearts,
+        MapId::Crossfire,
+        MapId::Citadel,
+        MapId::SpiralMaze,
+        MapId::VoltVault,
+    ];
+
+    pub fn era(self) -> MapEra {
+        match self {
+            MapId::Standard | MapId::OnePassage | MapId::Walls | MapId::Hearts => MapEra::Classic,
+            // [CUSTOM FEATURE] Modern maps
+            MapId::Crossfire | MapId::Citadel | MapId::SpiralMaze | MapId::VoltVault => {
+                MapEra::Modern
+            }
+        }
+    }
+
+    pub fn is_custom(self) -> bool {
+        self.era() == MapEra::Modern
+    }
 
     pub fn slug(self) -> &'static str {
         match self {
@@ -25,6 +82,10 @@ impl MapId {
             MapId::OnePassage => "one-passage",
             MapId::Walls => "walls",
             MapId::Hearts => "hearts",
+            MapId::Crossfire => "crossfire",
+            MapId::Citadel => "citadel",
+            MapId::SpiralMaze => "spiral-maze",
+            MapId::VoltVault => "volt-vault",
         }
     }
 
@@ -33,6 +94,10 @@ impl MapId {
             "one-passage" => MapId::OnePassage,
             "walls" => MapId::Walls,
             "hearts" => MapId::Hearts,
+            "crossfire" => MapId::Crossfire,
+            "citadel" => MapId::Citadel,
+            "spiral-maze" => MapId::SpiralMaze,
+            "volt-vault" => MapId::VoltVault,
             _ => MapId::Standard,
         }
     }
@@ -43,15 +108,24 @@ impl MapId {
             MapId::OnePassage => "One Passage",
             MapId::Walls => "Walls",
             MapId::Hearts => "Hearts",
+            MapId::Crossfire => "Crossfire",
+            MapId::Citadel => "Citadel",
+            MapId::SpiralMaze => "Volt Spiral",
+            MapId::VoltVault => "Power Vault",
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
-            MapId::Standard => "A standard map.",
-            MapId::OnePassage => "Only one gap connects the two sides.",
-            MapId::Walls => "Extra walls block the routes around the edges.",
-            MapId::Hearts => "Two extra hearts sit on the center line.",
+            MapId::Standard => "Classic — The original balanced 13×11 grid.",
+            MapId::OnePassage => "Classic — Only one gap connects the two sides.",
+            MapId::Walls => "Classic — Extra walls block the routes around the edges.",
+            MapId::Hearts => "Classic — Two extra hearts sit on the center line.",
+            // [CUSTOM FEATURE] Modern map descriptions
+            MapId::Crossfire => "Modern [Custom] — Wide-open sniper lanes with 4 corner bunkers.",
+            MapId::Citadel => "Modern [Custom] — 4-gate central fortress guarding Bomb & Lightning loot.",
+            MapId::SpiralMaze => "Modern [Custom] — Twin-spiral corridors with N/S Speed Boot gates.",
+            MapId::VoltVault => "Modern [Custom] — Treasure bunkers guarding 4 guaranteed power-ups.",
         }
     }
 
@@ -61,6 +135,10 @@ impl MapId {
             MapId::OnePassage => 202,
             MapId::Walls => 303,
             MapId::Hearts => 404,
+            MapId::Crossfire => 505,
+            MapId::Citadel => 606,
+            MapId::SpiralMaze => 707,
+            MapId::VoltVault => 808,
         }
     }
 
@@ -70,12 +148,20 @@ impl MapId {
             MapId::OnePassage => 0.60,
             MapId::Walls => 0.58,
             MapId::Hearts => 0.58,
+            // [CUSTOM FEATURE] Modern map densities
+            MapId::Crossfire => 0.46,
+            MapId::Citadel => 0.56,
+            MapId::SpiralMaze => 0.54,
+            MapId::VoltVault => 0.65,
         }
     }
 
-    /// Exact indestructible gray metal wall placement verified pixel-for-pixel from teslatron.se
+    /// Indestructible gray metal wall layout:
+    /// - Classic maps are verified pixel-for-pixel against original Ninja Games Teslatron.
+    /// - Modern maps are [CUSTOM FEATURE] balanced 13x11 layouts with guaranteed safe 5P spawns.
     pub fn is_wall(self, x: usize, y: usize) -> bool {
         match self {
+            // --- Classic 2002 Maps ---
             MapId::Standard => x % 2 == 1 && y % 2 == 1,
             MapId::OnePassage => {
                 if x % 2 == 1 && y % 2 == 1 {
@@ -107,6 +193,58 @@ impl MapId {
                 }
                 false
             }
+            // --- [CUSTOM FEATURE] Modern Maps ---
+            MapId::Crossfire => {
+                // Four 2x2 fortress pillars + 4 outer-cross anchor pillars; wide-open center lanes
+                let in_quad = ((2..=3).contains(&x) || (9..=10).contains(&x))
+                    && ((2..=3).contains(&y) || (7..=8).contains(&y));
+                let anchor = matches!((x, y), (6, 1) | (6, 9) | (1, 5) | (11, 5));
+                in_quad || anchor
+            }
+            MapId::Citadel => {
+                // Central armored fortress (x=3..=9, y=3..=7) with 4 open gates at (6,3), (6,7), (3,5), (9,5)
+                let ring_v = (x == 3 || x == 9) && (3..=7).contains(&y) && y != 5;
+                let ring_h = (y == 3 || y == 7) && (3..=9).contains(&x) && x != 6;
+                let outer_pillars = matches!(
+                    (x, y),
+                    (1, 1) | (11, 1) | (1, 9) | (11, 9) | (1, 3) | (11, 3) | (1, 7) | (11, 7)
+                        | (3, 1) | (9, 1) | (3, 9) | (9, 9)
+                );
+                ring_v || ring_h || outer_pillars
+            }
+            MapId::SpiralMaze => {
+                // Symmetric twin-spiral ribs with sneaky N/S/E/W cut-through doorways
+                let horiz_ribs =
+                    (y == 2 || y == 8) && ((2..=5).contains(&x) || (7..=10).contains(&x));
+                let vert_ribs = (x == 2 || x == 10) && (4..=6).contains(&y);
+                let inner_guard = matches!((x, y), (4, 4) | (8, 4) | (4, 6) | (8, 6));
+                let corners = matches!((x, y), (1, 1) | (11, 1) | (1, 9) | (11, 9));
+                horiz_ribs || vert_ribs || inner_guard || corners
+            }
+            MapId::VoltVault => {
+                // Staggered bunker vaults protecting 4 guaranteed power-up alcoves
+                matches!(
+                    (x, y),
+                    (2, 1)
+                        | (4, 1)
+                        | (8, 1)
+                        | (10, 1)
+                        | (2, 9)
+                        | (4, 9)
+                        | (8, 9)
+                        | (10, 9)
+                        | (1, 3)
+                        | (1, 7)
+                        | (11, 3)
+                        | (11, 7)
+                        | (4, 3)
+                        | (8, 3)
+                        | (4, 7)
+                        | (8, 7)
+                        | (2, 5)
+                        | (10, 5)
+                )
+            }
         }
     }
 
@@ -115,6 +253,21 @@ impl MapId {
             MapId::Hearts => vec![
                 (6, 2, PowerUpType::Heart),
                 (6, 8, PowerUpType::Heart),
+            ],
+            // [CUSTOM FEATURE] Modern map guaranteed power-up placements
+            MapId::Citadel => vec![
+                (4, 5, PowerUpType::Lightning),
+                (8, 5, PowerUpType::Bomb),
+            ],
+            MapId::SpiralMaze => vec![
+                (6, 2, PowerUpType::Boot),
+                (6, 8, PowerUpType::Boot),
+            ],
+            MapId::VoltVault => vec![
+                (3, 5, PowerUpType::Bomb),
+                (9, 5, PowerUpType::Lightning),
+                (6, 1, PowerUpType::Boot),
+                (6, 9, PowerUpType::Heart),
             ],
             _ => Vec::new(),
         }
@@ -325,9 +478,20 @@ impl MapVoteBox {
     }
 
     pub fn resolve(&self, rng: &mut Rng) -> MapVoteOutcome {
+        self.resolve_with_pool(rng, &MapId::ALL)
+    }
+
+    /// Resolves votes; when 0 votes are cast, picks randomly from `random_pool`
+    /// (allows Pure 2002 mode to restrict random selection to `MapId::CLASSIC`).
+    pub fn resolve_with_pool(&self, rng: &mut Rng, random_pool: &[MapId]) -> MapVoteOutcome {
         let (best, leaders) = self.leaders();
         if best == 0 || leaders.is_empty() {
-            let chosen = MapId::ALL[rng.gen_range(MapId::ALL.len())];
+            let pool = if random_pool.is_empty() {
+                &MapId::ALL[..]
+            } else {
+                random_pool
+            };
+            let chosen = pool[rng.gen_range(pool.len())];
             MapVoteOutcome::Random(chosen)
         } else if leaders.len() == 1 {
             MapVoteOutcome::Winner(leaders[0], best)
@@ -341,12 +505,13 @@ impl MapVoteBox {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::VecDeque;
 
     #[test]
     fn no_votes_picks_random_across_all_maps() {
         let box_empty = MapVoteBox::new();
-        let mut seen = [false; 4];
-        for seed in 1..200 {
+        let mut seen = [false; 8];
+        for seed in 1..400 {
             let mut rng = Rng::from_seed(seed);
             let outcome = box_empty.resolve(&mut rng);
             let MapVoteOutcome::Random(m) = outcome else {
@@ -355,7 +520,102 @@ mod tests {
             let idx = MapId::ALL.iter().position(|&x| x == m).unwrap();
             seen[idx] = true;
         }
-        assert!(seen.iter().all(|&s| s), "random fallback should reach all 4 maps");
+        assert!(seen.iter().all(|&s| s), "random fallback should reach all 8 maps");
+
+        // Classic-only pool never returns Modern maps
+        for seed in 1..100 {
+            let mut rng = Rng::from_seed(seed);
+            let chosen = box_empty.resolve_with_pool(&mut rng, &MapId::CLASSIC).map_id();
+            assert_eq!(chosen.era(), MapEra::Classic);
+        }
+    }
+
+    #[test]
+    fn all_eight_maps_have_clear_eras_safe_spawns_and_full_connectivity() {
+        assert_eq!(MapId::CLASSIC.len(), 4);
+        assert_eq!(MapId::MODERN.len(), 4);
+        for m in MapId::CLASSIC {
+            assert_eq!(m.era(), MapEra::Classic);
+            assert!(!m.is_custom());
+        }
+        for m in MapId::MODERN {
+            assert_eq!(m.era(), MapEra::Modern);
+            assert!(m.is_custom());
+        }
+
+        for map_id in MapId::ALL {
+            let mut rng = Rng::from_seed(map_id.preview_seed());
+            let grid = Grid::generate(map_id, &mut rng);
+
+            // 1. All 5 spawn points must be open Floor with >= 2 open Floor escape neighbors,
+            //    and no destructible Block may spawn inside any non-wall safe spawn tile.
+            for sp in crate::config::SPAWN_POINTS {
+                assert_eq!(
+                    grid.get(sp.x, sp.y),
+                    Tile::Floor,
+                    "{map_id:?}: spawn ({},{}) must be Floor",
+                    sp.x,
+                    sp.y
+                );
+                let open_adj = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .into_iter()
+                    .filter(|&(dx, dy)| grid.get(sp.x + dx, sp.y + dy) == Tile::Floor)
+                    .count();
+                assert!(
+                    open_adj >= 2,
+                    "{map_id:?}: spawn ({},{}) needs >=2 open escape neighbors, got {open_adj}",
+                    sp.x,
+                    sp.y
+                );
+            }
+            for y in 0..GRID_H {
+                for x in 0..GRID_W {
+                    if is_safe_spawn_tile(x, y) && !map_id.is_wall(x, y) {
+                        assert_eq!(
+                            grid.get(x as i32, y as i32),
+                            Tile::Floor,
+                            "{map_id:?}: non-wall safe spawn tile ({x},{y}) must be Floor"
+                        );
+                    }
+                }
+            }
+            for (px, py, _) in map_id.preset_powerups() {
+                assert_eq!(
+                    grid.get(px, py),
+                    Tile::Floor,
+                    "{map_id:?}: preset powerup ({px},{py}) must be on open Floor"
+                );
+            }
+
+            // 2. All non-wall tiles must form a single connected arena (zero trapped pockets)
+            let mut visited = [[false; GRID_W]; GRID_H];
+            let mut q = VecDeque::new();
+            visited[0][0] = true;
+            q.push_back((0i32, 0i32));
+            while let Some((cx, cy)) = q.pop_front() {
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let nx = cx + dx;
+                    let ny = cy + dy;
+                    if Grid::in_bounds(nx, ny)
+                        && !visited[ny as usize][nx as usize]
+                        && grid.get(nx, ny) != Tile::Wall
+                    {
+                        visited[ny as usize][nx as usize] = true;
+                        q.push_back((nx, ny));
+                    }
+                }
+            }
+            for (y, row) in visited.iter().enumerate() {
+                for (x, &seen) in row.iter().enumerate() {
+                    if grid.get(x as i32, y as i32) != Tile::Wall {
+                        assert!(
+                            seen,
+                            "{map_id:?}: non-wall tile ({x},{y}) is disconnected/unreachable!"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

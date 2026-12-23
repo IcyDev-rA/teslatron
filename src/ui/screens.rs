@@ -243,49 +243,54 @@ impl App {
             }
         }
 
-        let mut map_cards = String::new();
-        for m in MapId::ALL {
-            let count = self.room.map_votes.count_for(m);
-            let is_leader = best_votes > 0 && leaders.contains(&m);
-            let my_vote = self
-                .room
-                .map_votes
-                .vote_for_seat(self.room.active_voter_seat_id)
-                == Some(m);
-            let mut pips_html = String::new();
-            for voter_id in self.room.map_votes.voters_for(m) {
-                if let Some(seat) = self.room.seats.iter().find(|s| s.id == voter_id) {
-                    pips_html.push_str(&format!(
-                        r#"<span class="vote-pip" style="background:{hex};" title="{name}"></span>"#,
-                        hex = escape_html(&seat.suit.hex),
-                        name = escape_html(&seat.name),
-                    ));
+        let render_map_cards = |maps: &[MapId]| -> String {
+            let mut html = String::new();
+            for &m in maps {
+                let count = self.room.map_votes.count_for(m);
+                let is_leader = best_votes > 0 && leaders.contains(&m);
+                let my_vote = self
+                    .room
+                    .map_votes
+                    .vote_for_seat(self.room.active_voter_seat_id)
+                    == Some(m);
+                let mut pips_html = String::new();
+                for voter_id in self.room.map_votes.voters_for(m) {
+                    if let Some(seat) = self.room.seats.iter().find(|s| s.id == voter_id) {
+                        pips_html.push_str(&format!(
+                            r#"<span class="vote-pip" style="background:{hex};" title="{name}"></span>"#,
+                            hex = escape_html(&seat.suit.hex),
+                            name = escape_html(&seat.name),
+                        ));
+                    }
                 }
+                let badge = if count > 0 {
+                    format!(r#"<span class="vote-count-badge">{count}</span>"#)
+                } else {
+                    String::new()
+                };
+                html.push_str(&format!(
+                    r#"<button type="button" class="map-card-btn {sel} {mine}" data-action="lobby-vote-map" data-val="{slug}" title="{desc}">
+                      <canvas class="map-card-canvas" data-preview-map="{slug}" width="156" height="132"></canvas>
+                      <div class="map-card-foot">
+                        <span class="map-card-name">{name}</span>
+                        <span class="map-card-votes">{pips}{badge}</span>
+                      </div>
+                    </button>"#,
+                    sel = if is_leader { "selected" } else { "" },
+                    mine = if my_vote { "my-vote" } else { "" },
+                    slug = m.slug(),
+                    desc = escape_html(m.description()),
+                    name = escape_html(m.name()),
+                    pips = pips_html,
+                    badge = badge,
+                ));
             }
-            let badge = if count > 0 {
-                format!(r#"<span class="vote-count-badge">{count}</span>"#)
-            } else {
-                String::new()
-            };
-            map_cards.push_str(&format!(
-                r#"<button type="button" class="map-card-btn {sel} {mine}" data-action="lobby-vote-map" data-val="{slug}" title="{desc}">
-                  <canvas class="map-card-canvas" data-preview-map="{slug}" width="195" height="165"></canvas>
-                  <div class="map-card-foot">
-                    <span class="map-card-name">{name}</span>
-                    <span class="map-card-votes">{pips}{badge}</span>
-                  </div>
-                </button>"#,
-                sel = if is_leader { "selected" } else { "" },
-                mine = if my_vote { "my-vote" } else { "" },
-                slug = m.slug(),
-                desc = escape_html(m.description()),
-                name = escape_html(m.name()),
-                pips = pips_html,
-                badge = badge,
-            ));
-        }
+            html
+        };
+        let classic_map_cards = render_map_cards(&MapId::CLASSIC);
+        let modern_map_cards = render_map_cards(&MapId::MODERN);
 
-        // Voter bar above the 2x2 map grid
+        // Voter bar above the map grids
         let voter_left = if has_p2 {
             let mut btns = String::from(r#"<span class="vote-bar-label">Vote as:</span>"#);
             for seat in &self.room.seats {
@@ -321,7 +326,11 @@ impl App {
         };
 
         let vote_head_sub = if total_votes == 0 {
-            "No votes = Random map".to_string()
+            if self.room.custom_rules == crate::custom::CustomRules::pure_classic() {
+                "No votes = Random Classic map".to_string()
+            } else {
+                "No votes = Random map (all 8)".to_string()
+            }
         } else if leaders.len() == 1 {
             leaders[0].description().to_string()
         } else {
@@ -412,7 +421,7 @@ impl App {
                 <div class="lobby-right-col">
                   <div class="applet-panel">
                     <div class="applet-panel-head">
-                      <span>Vote for Map</span>
+                      <span>Vote for Map (4 Classic · 4 Modern)</span>
                       <span class="head-sub">{vote_head_sub}</span>
                     </div>
                     <div class="applet-panel-body">
@@ -420,7 +429,18 @@ impl App {
                         <div class="map-vote-bar-left">{voter_left}</div>
                         <div class="map-vote-bar-right">{bots_vote_btn}{clear_votes_btn}</div>
                       </div>
-                      <div class="map-grid-2x2">{map_cards}</div>
+
+                      <div class="map-era-head">
+                        <span class="era-tag classic">CLASSIC</span>
+                        <span>Original 2002 Ninja Games Maps</span>
+                      </div>
+                      <div class="map-grid-4">{classic_map_cards}</div>
+
+                      <div class="map-era-head modern">
+                        <span class="era-tag modern">MODERN</span>
+                        <span>New Restoration Arenas <span class="custom-tag">CUSTOM</span></span>
+                      </div>
+                      <div class="map-grid-4">{modern_map_cards}</div>
                     </div>
                   </div>
 
@@ -478,7 +498,8 @@ impl App {
             voter_left = voter_left,
             bots_vote_btn = bots_vote_btn,
             clear_votes_btn = clear_votes_btn,
-            map_cards = map_cards,
+            classic_map_cards = classic_map_cards,
+            modern_map_cards = modern_map_cards,
             dis = if can_start { "" } else { "disabled" },
         ));
 

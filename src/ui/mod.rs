@@ -399,7 +399,12 @@ impl App {
                 ),
             ),
             View::InGame => {
-                // [CUSTOM FEATURE] Surface active custom mutators in the status bar when enabled
+                // [CUSTOM FEATURE] Surface active custom mutators & Modern map badge in the status bar
+                let map_era = if self.room.map_id.is_custom() {
+                    " [Modern]"
+                } else {
+                    " [Classic]"
+                };
                 let rules_tag = if self.room.custom_rules.has_gameplay_mutators() {
                     format!(" · {}", self.room.custom_rules.active_summary())
                 } else {
@@ -409,7 +414,7 @@ impl App {
                     "Game".to_string(),
                     "Teslatron | Game",
                     format!(
-                        "{}{rules_tag} · Arrows/WASD · Space bomb · ENTER chat · 1-4 taunt · P pause",
+                        "{}{map_era}{rules_tag} · Arrows/WASD · Space bomb · ENTER chat · 1-4 taunt · P pause",
                         self.room.map_id.name()
                     ),
                 )

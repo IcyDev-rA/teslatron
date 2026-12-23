@@ -867,21 +867,56 @@ canvas {
   border-color: #ff9a7a #5a0e00 #5a0e00 #ff9a7a;
 }
 
-.map-grid-2x2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.map-era-head {
+  display: flex;
+  align-items: center;
   gap: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #202b27;
+  margin: 2px 0 4px;
+}
+
+.map-era-head.modern {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #aba699;
+}
+
+.era-tag {
+  display: inline-block;
+  padding: 0 5px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: #ffffff;
+  border: 1px solid #000000;
+}
+
+.era-tag.classic {
+  background: #4d6b57;
+}
+
+.era-tag.modern {
+  background: #2f5c94;
+}
+
+.map-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .map-card-btn {
   background: var(--win-face);
   border: 2px solid;
   border-color: var(--win-hi) var(--win-dark) var(--win-dark) var(--win-hi);
-  padding: 4px;
+  padding: 3px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
+  min-width: 0;
 }
 
 .map-card-btn:hover {
@@ -910,13 +945,17 @@ canvas {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
-  padding: 0 2px;
+  gap: 2px;
+  padding: 0 1px;
+  min-width: 0;
 }
 
 .map-card-name {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .map-card-btn.selected .map-card-name {
@@ -926,7 +965,8 @@ canvas {
 .map-card-votes {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .vote-pip {
@@ -1659,6 +1699,10 @@ canvas {
 
   .map-vote-bar {
     flex-wrap: wrap;
+  }
+
+  .map-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .xp-status-pane {
