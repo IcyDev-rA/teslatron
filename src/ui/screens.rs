@@ -551,10 +551,10 @@ impl App {
                 <div class="lab-stage">
                   <canvas class="lab-face-big" id="lab-face-canvas" width="116" height="156"></canvas>
                   <div class="lab-pedestal">
-                    <canvas id="lab-rb-left" width="54" height="92" style="width:54px; height:92px;"></canvas>
-                    <canvas id="lab-rb-down" width="62" height="92" style="width:62px; height:92px;"></canvas>
-                    <canvas id="lab-rb-right" width="54" height="92" style="width:54px; height:92px;"></canvas>
-                    <canvas id="lab-rb-win" width="62" height="92" style="width:62px; height:92px;"></canvas>
+                    <canvas class="lab-rb-side" id="lab-rb-left" width="54" height="92"></canvas>
+                    <canvas class="lab-rb-front" id="lab-rb-down" width="62" height="92"></canvas>
+                    <canvas class="lab-rb-side" id="lab-rb-right" width="54" height="92"></canvas>
+                    <canvas class="lab-rb-front" id="lab-rb-win" width="62" height="92"></canvas>
                   </div>
                   <div style="font-size:11px; color:#4b473e; text-align:center;">
                     Live RGB suit recoloring across all 4 directions &amp; victory pose
