@@ -331,47 +331,34 @@ fn draw_explosion(
     ctx.save();
     ctx.set_global_alpha(alpha);
 
-    // Draw directional lightning beam tiles along each ray using the authentic 66x33 horizontal & 33x66 vertical beams!
+    // Draw directional lightning rays using exact 90-degree rotations synchronized to blast_center[anim]:
+    // 0 = Right (+x), 1 = Down (+y), 2 = Left (-x), 3 = Up (-y)
     for ray in &ex.rays {
-        let beam_idx = (anim + if ray.vertical { 1 } else { 0 }) % 4;
+        let dir_idx = match (ray.dx, ray.dy) {
+            (1, 0) => 0usize,
+            (0, 1) => 1usize,
+            (-1, 0) => 2usize,
+            _ => 3usize,
+        };
         for step in 1..=ray.length {
             let tx = (ex.x + ray.dx * step) as f64;
             let ty = (ex.y + ray.dy * step) as f64;
-            let half = ((step as usize + anim) % 2) as f64;
-
-            if ray.vertical {
-                // Draw either top half or bottom half of the 33x66 vertical beam sprite
-                let _ = ctx
-                    .draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
-                        &atlas.beam_v[beam_idx],
-                        0.0,
-                        half * 33.0,
-                        33.0,
-                        33.0,
-                        tx * ts,
-                        ty * ts,
-                        ts,
-                        ts,
-                    );
+            let sprite = if step == ray.length {
+                &atlas.beam_tip[dir_idx][anim]
             } else {
-                // Draw either left half or right half of the 66x33 horizontal beam sprite
-                let _ = ctx
-                    .draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
-                        &atlas.beam_h[beam_idx],
-                        half * 33.0,
-                        0.0,
-                        33.0,
-                        33.0,
-                        tx * ts,
-                        ty * ts,
-                        ts,
-                        ts,
-                    );
-            }
+                &atlas.beam_mid[dir_idx][anim]
+            };
+            let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
+                sprite,
+                tx * ts,
+                ty * ts,
+                ts,
+                ts,
+            );
         }
     }
 
-    // Center electric cross flash
+    // Center electric cross flash (same frame `anim` so all 4 arms join pixel-for-pixel!)
     let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
         &atlas.blast_center[anim],
         (ex.x as f64) * ts,

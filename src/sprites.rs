@@ -101,17 +101,17 @@ impl IndexedSheet {
         canvas
     }
 
-    fn slice_rotated_90(
+    fn slice_rotated(
         &self,
         doc: &Document,
         sx: usize,
         sy: usize,
         sw: usize,
         sh: usize,
+        quarter_turns_cw: u8,
     ) -> HtmlCanvasElement {
-        // Rotate 90 degrees clockwise: (col, row) -> (sh - 1 - row, col)
-        let dw = sh;
-        let dh = sw;
+        let turns = quarter_turns_cw % 4;
+        let (dw, dh) = if turns % 2 == 1 { (sh, sw) } else { (sw, sh) };
         let (canvas, ctx) = make_canvas(doc, dw as u32, dh as u32);
         let mut rgba = vec![0u8; dw * dh * 4];
         for row in 0..sh {
@@ -125,8 +125,12 @@ impl IndexedSheet {
                     continue;
                 }
                 let c = self.palette[self.pixels[src_y * self.w + src_x] as usize];
-                let dx = sh - 1 - row;
-                let dy = col;
+                let (dx, dy) = match turns {
+                    0 => (col, row),
+                    1 => (sh - 1 - row, col),
+                    2 => (sw - 1 - col, sh - 1 - row),
+                    _ => (row, sw - 1 - col),
+                };
                 let dst = (dy * dw + dx) * 4;
                 rgba[dst] = c[0];
                 rgba[dst + 1] = c[1];
@@ -196,10 +200,11 @@ pub struct SpriteAtlas {
     pub block_tile: HtmlCanvasElement,
     pub sparkles: [HtmlCanvasElement; 6],
 
-    // Row 1 & 2: Bombs, Lightning beams, Center blasts, Popping blue bubbles
+    // Row 1 & 2: Bombs, 4-direction seamless Lightning beams (mid + tapered tip), Center blasts, Popping bubbles
+    // Indexed by [quarter_turns_cw: 0=Right, 1=Down, 2=Left, 3=Up][anim_frame: 0..4]
     pub bomb_frames: [HtmlCanvasElement; 3],
-    pub beam_h: [HtmlCanvasElement; 4],
-    pub beam_v: [HtmlCanvasElement; 4],
+    pub beam_mid: [[HtmlCanvasElement; 4]; 4],
+    pub beam_tip: [[HtmlCanvasElement; 4]; 4],
     pub blast_center: [HtmlCanvasElement; 4],
     pub pop_bubbles: [HtmlCanvasElement; 3],
 
@@ -239,11 +244,17 @@ impl SpriteAtlas {
             graphics.slice_to_canvas(doc, i * 33, 33, 33, 33, None)
         });
 
-        let beam_h = std::array::from_fn(|i| {
-            graphics.slice_to_canvas(doc, 99 + i * 66, 33, 66, 33, None)
+        // Each 66x33 beam sprite in graphics.gif is [33x33 seamless middle][33x33 tapered end tip]
+        // oriented rightward; pure 90-degree CW rotations align pixel-for-pixel with blast_center[frame].
+        let beam_mid = std::array::from_fn(|turns| {
+            std::array::from_fn(|frame| {
+                graphics.slice_rotated(doc, 99 + frame * 66, 33, 33, 33, turns as u8)
+            })
         });
-        let beam_v = std::array::from_fn(|i| {
-            graphics.slice_rotated_90(doc, 99 + i * 66, 33, 66, 33)
+        let beam_tip = std::array::from_fn(|turns| {
+            std::array::from_fn(|frame| {
+                graphics.slice_rotated(doc, 99 + frame * 66 + 33, 33, 33, 33, turns as u8)
+            })
         });
 
         let blast_center = std::array::from_fn(|i| {
@@ -281,8 +292,8 @@ impl SpriteAtlas {
             block_tile,
             sparkles,
             bomb_frames,
-            beam_h,
-            beam_v,
+            beam_mid,
+            beam_tip,
             blast_center,
             pop_bubbles,
             pu_bomb,
