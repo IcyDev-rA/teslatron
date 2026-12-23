@@ -51,6 +51,8 @@ pub struct Player {
     pub invuln_timer: f64,
     pub hurt_flash: f64,
     pub eliminations: u32,
+    pub speech_text: Option<String>,
+    pub speech_timer: f64,
 
     pub ai: BotAiState,
 }
@@ -89,6 +91,8 @@ impl Player {
             invuln_timer: 0.0,
             hurt_flash: 0.0,
             eliminations: 0,
+            speech_text: None,
+            speech_timer: 0.0,
             ai: BotAiState {
                 think_timer: initial_delay,
                 target_dir: None,

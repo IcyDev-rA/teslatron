@@ -5,17 +5,18 @@ use std::rc::Rc;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 use web_sys::{
-    Document, Element, Event, HtmlCanvasElement, HtmlElement, HtmlInputElement, HtmlSelectElement,
-    KeyboardEvent, MouseEvent, Window,
+    Document, Element, Event, HtmlCanvasElement, HtmlElement, HtmlInputElement, KeyboardEvent,
+    MouseEvent, Window,
 };
 
-use crate::artwork::{speaker_icon_svg, PLAY_BANNER_SVG, ROBOT_LOGO_SVG};
+use crate::artwork::{speaker_icon_svg, ROBOT_LOGO_SVG};
 use crate::config::{
-    bot_face_preset, default_seat_suit, get_rank_title, Difficulty, Direction, FaceConfig,
-    PowerUpType, SuitColor, FACE_COUNT, GAME_HEIGHT, GAME_WIDTH, MAX_BOMBS, SUIT_PRESETS,
+    bot_face_preset, default_seat_suit, get_rank_tier, next_rank_tier, Difficulty, Direction,
+    FaceConfig, PowerUpType, SuitColor, CLASSIC_LEGENDS, FACE_COUNT, GAME_HEIGHT, GAME_WIDTH,
+    MAX_BOMBS, RANK_TIERS, SUIT_PRESETS,
 };
 use crate::entities::SeatConfig;
-use crate::game::{Game, GameEvent, PlayerInputState};
+use crate::game::{Game, GameEvent, GamePhase, PlayerInputState};
 use crate::input::InputState;
 use crate::maps::MapId;
 use crate::profile::UserProfile;
@@ -26,70 +27,13 @@ use crate::sprites::SpriteAtlas;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum View {
-    Home,
-    Play,
-    Create,
+    Title,
     Lobby,
+    Lab,
+    Manual,
     About,
+    InGame,
 }
-
-struct InstantPreset {
-    title: &'static str,
-    map_id: MapId,
-    max_players: usize,
-    bots: usize,
-    difficulty: Difficulty,
-    local_p2: bool,
-    sudden_death: bool,
-}
-
-const INSTANT_PRESETS: [InstantPreset; 5] = [
-    InstantPreset {
-        title: "Classic 4-Player Arena",
-        map_id: MapId::Standard,
-        max_players: 4,
-        bots: 3,
-        difficulty: Difficulty::Classic,
-        local_p2: false,
-        sudden_death: true,
-    },
-    InstantPreset {
-        title: "5-Player Hearts Chaos",
-        map_id: MapId::Hearts,
-        max_players: 5,
-        bots: 4,
-        difficulty: Difficulty::Smart,
-        local_p2: false,
-        sudden_death: true,
-    },
-    InstantPreset {
-        title: "One Passage Showdown",
-        map_id: MapId::OnePassage,
-        max_players: 4,
-        bots: 3,
-        difficulty: Difficulty::Smart,
-        local_p2: false,
-        sudden_death: true,
-    },
-    InstantPreset {
-        title: "Walls · Ruthless Bots",
-        map_id: MapId::Walls,
-        max_players: 4,
-        bots: 3,
-        difficulty: Difficulty::Ruthless,
-        local_p2: false,
-        sudden_death: true,
-    },
-    InstantPreset {
-        title: "Local 2-Player + 2 Bots",
-        map_id: MapId::Standard,
-        max_players: 4,
-        bots: 2,
-        difficulty: Difficulty::Classic,
-        local_p2: true,
-        sudden_death: true,
-    },
-];
 
 struct ChatMessage {
     is_system: bool,
@@ -103,6 +47,7 @@ struct RoomState {
     map_id: MapId,
     max_players: usize,
     difficulty: Difficulty,
+    duration_mins: u32, // 4 (Modern) or 20 (Classic 2000s applet!)
     sudden_death: bool,
     auto_return_lobby: bool,
     seats: Vec<SeatConfig>,
@@ -110,15 +55,7 @@ struct RoomState {
     next_seat_id: u32,
 }
 
-struct CreateForm {
-    room_name: String,
-    max_players: usize,
-    map_id: MapId,
-    difficulty: Difficulty,
-    sudden_death: bool,
-}
-
-struct CustomizerDraft {
+struct LabDraft {
     name: String,
     suit_hex: String,
     face: FaceConfig,
@@ -141,13 +78,9 @@ pub struct App {
     profile: UserProfile,
 
     view: View,
-    account_menu_open: bool,
-    customizer_draft: Option<CustomizerDraft>,
-    chat_collapsed: bool,
-    match_chat_hidden: bool,
-
-    create_form: CreateForm,
-    room: Option<RoomState>,
+    lab_draft: Option<LabDraft>,
+    lab_anim_elapsed: f64,
+    room: RoomState,
 
     demo_game: Option<Game>,
     demo_paused: bool,
@@ -156,6 +89,7 @@ pub struct App {
     active_match: Option<Game>,
     match_canvas: Option<HtmlCanvasElement>,
     roster_dom: Vec<RosterItemDom>,
+    inline_chat_open: bool,
 
     last_frame_ms: f64,
     accumulator: f64,
@@ -168,16 +102,18 @@ impl App {
         let root = doc.get_element_by_id("app").expect("#app element");
 
         let mut atlas = SpriteAtlas::build(&doc);
-        // Pre-warm the 5 default classic suit colors
         for i in 0..5 {
             atlas.ensure_robot_set(&doc, &default_seat_suit(i));
         }
 
         let profile = UserProfile::load();
-        atlas.ensure_robot_set(&doc, &profile.suit_color());
+        let host_suit = profile.suit_color();
+        atlas.ensure_robot_set(&doc, &host_suit);
 
         let sound = SoundEngine::new(profile.sound_enabled);
         let now = window.performance().map(|p| p.now()).unwrap_or(0.0);
+
+        let room = Self::build_default_room(&profile, &mut atlas, &doc);
 
         let app = Rc::new(RefCell::new(Self {
             window: window.clone(),
@@ -187,25 +123,17 @@ impl App {
             sound,
             input: InputState::default(),
             profile,
-            view: View::Home,
-            account_menu_open: false,
-            customizer_draft: None,
-            chat_collapsed: false,
-            match_chat_hidden: false,
-            create_form: CreateForm {
-                room_name: String::new(),
-                max_players: 5,
-                map_id: MapId::Standard,
-                difficulty: Difficulty::Classic,
-                sudden_death: true,
-            },
-            room: None,
+            view: View::Title,
+            lab_draft: None,
+            lab_anim_elapsed: 0.0,
+            room,
             demo_game: None,
             demo_paused: false,
             demo_canvas: None,
             active_match: None,
             match_canvas: None,
             roster_dom: Vec::new(),
+            inline_chat_open: false,
             last_frame_ms: now,
             accumulator: 0.0,
         }));
@@ -213,6 +141,43 @@ impl App {
         app.borrow_mut().render_all();
         Self::attach_listeners(&app, &window, &doc, &root);
         Self::start_raf_loop(&app);
+    }
+
+    fn build_default_room(profile: &UserProfile, atlas: &mut SpriteAtlas, doc: &Document) -> RoomState {
+        let host_suit = profile.suit_color();
+        atlas.ensure_robot_set(doc, &host_suit);
+        let host = SeatConfig {
+            id: 1,
+            name: profile.name.clone(),
+            is_bot: false,
+            is_host: true,
+            local_player_index: Some(0),
+            difficulty: Difficulty::Classic,
+            suit: host_suit,
+            face: profile.face,
+        };
+        let mut room = RoomState {
+            name: format!("{}'s Arena", profile.name),
+            map_id: MapId::Standard,
+            max_players: 4,
+            difficulty: Difficulty::Classic,
+            duration_mins: 4,
+            sudden_death: true,
+            auto_return_lobby: false,
+            seats: vec![host],
+            chat: vec![ChatMessage {
+                is_system: true,
+                author: None,
+                text: format!("{} opened the room.", profile.name),
+                time: now_time_string(),
+            }],
+            next_seat_id: 2,
+        };
+        // Pre-populate 3 classic bots so players can jump right in or tweak seats
+        for _ in 0..3 {
+            Self::push_bot_into_room(&mut room, atlas, doc);
+        }
+        room
     }
 
     fn attach_listeners(app: &Rc<RefCell<Self>>, window: &Window, doc: &Document, root: &Element) {
@@ -260,30 +225,7 @@ impl App {
             let app_ref = Rc::clone(app);
             let cb = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
                 if let Ok(mut st) = app_ref.try_borrow_mut() {
-                    if is_typing_target(&ev) {
-                        return;
-                    }
-                    let code = ev.code();
-                    if st.active_match.is_some()
-                        && matches!(
-                            code.as_str(),
-                            "ArrowUp"
-                                | "ArrowDown"
-                                | "ArrowLeft"
-                                | "ArrowRight"
-                                | "Space"
-                                | "KeyW"
-                                | "KeyA"
-                                | "KeyS"
-                                | "KeyD"
-                                | "ShiftLeft"
-                                | "KeyE"
-                                | "KeyQ"
-                        )
-                    {
-                        ev.prevent_default();
-                    }
-                    st.input.on_key_down(&code);
+                    st.handle_key_down(&ev);
                 }
             });
             let _ = window.add_event_listener_with_callback("keydown", cb.as_ref().unchecked_ref());
@@ -308,6 +250,111 @@ impl App {
             });
             let _ = window.add_event_listener_with_callback("blur", cb.as_ref().unchecked_ref());
             cb.forget();
+        }
+    }
+
+    fn handle_key_down(&mut self, ev: &KeyboardEvent) {
+        let code = ev.code();
+
+        // Handle Escape when inline in-game chat is open
+        if self.view == View::InGame && self.inline_chat_open {
+            if code == "Escape" {
+                ev.prevent_default();
+                self.close_inline_chat();
+            }
+            return;
+        }
+
+        if is_typing_target(ev) {
+            return;
+        }
+
+        // Mid-match Pause toggle (P or Escape)
+        if self.view == View::InGame && (code == "KeyP" || code == "Escape") {
+            ev.prevent_default();
+            self.toggle_pause();
+            return;
+        }
+
+        // Authentic original Java Applet feature: press ENTER in-game to chat & send speech bubbles!
+        if self.view == View::InGame && code == "Enter" {
+            let is_paused = self.active_match.as_ref().map(|g| g.paused).unwrap_or(false);
+            if !is_paused {
+                ev.prevent_default();
+                self.open_inline_chat();
+            }
+            return;
+        }
+
+        if self.view == View::InGame
+            && matches!(
+                code.as_str(),
+                "ArrowUp"
+                    | "ArrowDown"
+                    | "ArrowLeft"
+                    | "ArrowRight"
+                    | "Space"
+                    | "KeyW"
+                    | "KeyA"
+                    | "KeyS"
+                    | "KeyD"
+                    | "ShiftLeft"
+                    | "KeyE"
+                    | "KeyQ"
+            )
+        {
+            ev.prevent_default();
+        }
+        self.input.on_key_down(&code);
+    }
+
+    fn toggle_pause(&mut self) {
+        let Some(ref mut g) = self.active_match else { return };
+        if g.phase == GamePhase::Finished {
+            return;
+        }
+        g.paused = !g.paused;
+        let now_paused = g.paused;
+        self.input.clear();
+        self.sound.play_pause(now_paused);
+        if let Some(el) = self.doc.get_element_by_id("ingame-pause-actions") {
+            let _ = el.class_list().toggle_with_force("open", now_paused);
+        }
+    }
+
+    fn open_inline_chat(&mut self) {
+        self.inline_chat_open = true;
+        self.input.clear();
+        if let Some(ref mut g) = self.active_match {
+            g.chat_typing = true;
+        }
+        if let Some(bar) = self.doc.get_element_by_id("inline-chat-form") {
+            let _ = bar.class_list().add_1("open");
+        }
+        if let Some(inp) = self
+            .doc
+            .get_element_by_id("inline-chat-input")
+            .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+        {
+            let _ = inp.focus();
+        }
+    }
+
+    fn close_inline_chat(&mut self) {
+        self.inline_chat_open = false;
+        if let Some(ref mut g) = self.active_match {
+            g.chat_typing = false;
+        }
+        if let Some(bar) = self.doc.get_element_by_id("inline-chat-form") {
+            let _ = bar.class_list().remove_1("open");
+        }
+        if let Some(inp) = self
+            .doc
+            .get_element_by_id("inline-chat-input")
+            .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+        {
+            inp.set_value("");
+            let _ = inp.blur();
         }
     }
 
@@ -337,6 +384,16 @@ impl App {
         let raw_dt = ((now_ms - self.last_frame_ms) / 1000.0).clamp(0.0, 0.05);
         self.last_frame_ms = now_ms;
 
+        // Live walk & victory animations in Character Lab
+        if self.view == View::Lab {
+            let prev_step = (self.lab_anim_elapsed * 6.5) as u64;
+            self.lab_anim_elapsed += raw_dt;
+            let cur_step = (self.lab_anim_elapsed * 6.5) as u64;
+            if cur_step != prev_step {
+                self.paint_lab_robots();
+            }
+        }
+
         const FIXED_DT: f64 = 1.0 / 60.0;
         self.accumulator += raw_dt;
 
@@ -362,7 +419,6 @@ impl App {
 
         let mut should_return_lobby = false;
         let mut roster_dirty = false;
-        let mut chat_dirty = false;
 
         for ev in pending_events {
             match ev {
@@ -373,18 +429,30 @@ impl App {
                 GameEvent::PlayElimination => self.sound.play_elimination(),
                 GameEvent::PlayCountdown(is_go) => self.sound.play_countdown(is_go),
                 GameEvent::PlayVictory => self.sound.play_victory(),
+                GameEvent::PlayChatPop => self.sound.play_chat_pop(),
                 GameEvent::RosterChanged => roster_dirty = true,
                 GameEvent::SystemLog(msg) => {
-                    self.push_chat(true, None, msg);
-                    chat_dirty = true;
+                    self.push_room_chat(true, None, msg);
                 }
                 GameEvent::MatchEnded {
                     p1_won,
                     p1_eliminations,
                     ..
                 } => {
-                    self.profile.record_match(p1_won, p1_eliminations);
-                    if let Some(el) = self.doc.get_element_by_id("match-end-actions") {
+                    let delta = self
+                        .profile
+                        .record_match(p1_won, p1_eliminations, self.room.difficulty);
+                    let tier = get_rank_tier(self.profile.stats.rating);
+                    let sign = if delta >= 0 { "+" } else { "" };
+                    let summary = format!(
+                        "Arena Rating: {} ({sign}{delta} pts · {})",
+                        self.profile.stats.rating, tier.title
+                    );
+                    if let Some(ref mut g) = self.active_match {
+                        g.push_arena_feed(summary.clone());
+                    }
+                    self.push_room_chat(true, None, summary);
+                    if let Some(el) = self.doc.get_element_by_id("ingame-end-actions") {
                         let _ = el.set_attribute("style", "display: flex;");
                     }
                 }
@@ -394,9 +462,6 @@ impl App {
 
         if roster_dirty {
             self.update_match_roster_dom();
-        }
-        if chat_dirty {
-            self.sync_chat_dom();
         }
         if should_return_lobby {
             self.exit_match_to_lobby();
@@ -411,18 +476,12 @@ impl App {
     }
 
     // -------------------------------------------------------------------------
-    // Event Delegation
+    // Delegated UI Event Handlers
     // -------------------------------------------------------------------------
     fn handle_click(&mut self, ev: &MouseEvent) {
         let Some(target) = ev.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
             return;
         };
-
-        if self.account_menu_open && target.closest(".header-right").ok().flatten().is_none() {
-            self.account_menu_open = false;
-            self.render_account_dropdown();
-        }
-
         let Some(action_el) = target.closest("[data-action]").ok().flatten() else {
             return;
         };
@@ -435,23 +494,40 @@ impl App {
             "nav" => {
                 ev.prevent_default();
                 self.sound.play_ui_click();
-                self.account_menu_open = false;
-                self.view = match val.as_str() {
-                    "home" => View::Home,
-                    "play" => {
-                        if self.room.is_some() && self.view != View::Play {
-                            View::Lobby
-                        } else {
-                            View::Play
-                        }
+                let next = match val.as_str() {
+                    "title" => View::Title,
+                    "lobby" => View::Lobby,
+                    "lab" => {
+                        self.lab_draft = Some(LabDraft {
+                            name: self.profile.name.clone(),
+                            suit_hex: self.profile.suit_hex.clone(),
+                            face: self.profile.face,
+                        });
+                        View::Lab
                     }
-                    "play-list" => View::Play,
-                    "create" => View::Create,
+                    "manual" => View::Manual,
                     "about" => View::About,
-                    _ => View::Home,
+                    _ => View::Title,
                 };
+                self.active_match = None;
+                self.match_canvas = None;
+                self.inline_chat_open = false;
+                if let Some(body) = self.doc.body() {
+                    let _ = body.class_list().remove_1("in-match");
+                }
+                self.view = next;
                 self.render_all();
-                self.window.scroll_to_with_x_and_y(0.0, 0.0);
+            }
+            "win-close" => {
+                self.sound.play_ui_click();
+                match self.view {
+                    View::InGame => self.exit_match_to_lobby(),
+                    View::Title => {}
+                    _ => {
+                        self.view = View::Title;
+                        self.render_all();
+                    }
+                }
             }
             "toggle-sfx" => {
                 let next = !self.sound.enabled;
@@ -461,222 +537,71 @@ impl App {
                 if next {
                     self.sound.play_ui_click();
                 }
-                if self.active_match.is_some() {
-                    if let Some(btn) = self.doc.get_element_by_id("match-sfx-btn") {
-                        btn.set_inner_html(&format!(
-                            "{} <span>{}</span>",
-                            speaker_icon_svg(next),
-                            if next { "sound on" } else { "muted" }
-                        ));
-                    }
-                } else {
-                    self.render_all();
+                if let Some(btn) = self.doc.get_element_by_id("xp-sfx-btn") {
+                    btn.set_inner_html(&format!(
+                        "{} <span>{}</span>",
+                        speaker_icon_svg(next),
+                        if next { "SFX" } else { "Mute" }
+                    ));
                 }
             }
-            "toggle-account-menu" => {
-                ev.stop_propagation();
-                self.account_menu_open = !self.account_menu_open;
-                self.render_account_dropdown();
-            }
-            "open-customizer" => {
-                self.account_menu_open = false;
-                self.render_account_dropdown();
-                self.customizer_draft = Some(CustomizerDraft {
-                    name: self.profile.name.clone(),
-                    suit_hex: self.profile.suit_hex.clone(),
-                    face: self.profile.face,
-                });
-                self.render_customizer_modal();
-            }
-            "close-customizer" => {
-                self.customizer_draft = None;
-                self.render_customizer_modal();
-            }
-            "backdrop-close-customizer" => {
-                if target.id() == "customizer-backdrop" {
-                    self.customizer_draft = None;
-                    self.render_customizer_modal();
-                }
-            }
-            "cust-suit" => {
-                if let Some(ref mut d) = self.customizer_draft {
-                    d.suit_hex = val;
-                }
+            "quick-match" => {
                 self.sound.play_ui_click();
-                self.render_customizer_modal();
-            }
-            "cust-part" => {
-                // val format: "top:+1" / "mid:-1" / "bot:+1"
-                if let Some((part, delta_s)) = val.split_once(':') {
-                    let delta: i32 = delta_s.parse().unwrap_or(0);
-                    if let Some(ref mut d) = self.customizer_draft {
-                        let step = |cur: u8| -> u8 {
-                            ((cur as i32 + delta).rem_euclid(FACE_COUNT as i32)) as u8
-                        };
-                        match part {
-                            "top" => d.face.top = step(d.face.top),
-                            "mid" => d.face.mid = step(d.face.mid),
-                            "bot" => d.face.bot = step(d.face.bot),
-                            _ => {}
-                        }
-                    }
-                    self.sound.play_ui_click();
-                    self.render_customizer_modal();
+                // Ensure at least 4 players on Standard for instant arcade action
+                self.room.map_id = MapId::Standard;
+                self.room.max_players = self.room.max_players.max(4);
+                while self.room.seats.len() < 4 {
+                    Self::push_bot_into_room(&mut self.room, &mut self.atlas, &self.doc);
                 }
-            }
-            "cust-match-face" => {
-                if let Some(ref mut d) = self.customizer_draft {
-                    d.face = FaceConfig::matched(d.face.top);
-                }
-                self.sound.play_ui_click();
-                self.render_customizer_modal();
-            }
-            "cust-random-face" => {
-                let mut rng = Rng::from_entropy();
-                if let Some(ref mut d) = self.customizer_draft {
-                    d.face = FaceConfig {
-                        top: rng.gen_range(FACE_COUNT as usize) as u8,
-                        mid: rng.gen_range(FACE_COUNT as usize) as u8,
-                        bot: rng.gen_range(FACE_COUNT as usize) as u8,
-                    };
-                }
-                self.sound.play_ui_click();
-                self.render_customizer_modal();
-            }
-            "cust-random-all" => {
-                let mut rng = Rng::from_entropy();
-                if let Some(ref mut d) = self.customizer_draft {
-                    d.face = FaceConfig {
-                        top: rng.gen_range(FACE_COUNT as usize) as u8,
-                        mid: rng.gen_range(FACE_COUNT as usize) as u8,
-                        bot: rng.gen_range(FACE_COUNT as usize) as u8,
-                    };
-                    d.suit_hex = SUIT_PRESETS[rng.gen_range(SUIT_PRESETS.len())].1.to_string();
-                }
-                self.sound.play_ui_click();
-                self.render_customizer_modal();
-            }
-            "cust-save" => {
-                if let Some(draft) = self.customizer_draft.take() {
-                    let clean = draft.name.trim();
-                    if !clean.is_empty() {
-                        self.profile.name = clean.to_string();
-                    }
-                    self.profile.suit_hex = draft.suit_hex;
-                    self.profile.face = draft.face.normalized();
-                    self.profile.save();
-
-                    let wanted_suit = self.profile.suit_color();
-                    self.atlas.ensure_robot_set(&self.doc, &wanted_suit);
-
-                    if let Some(ref mut room) = self.room {
-                        if let Some(host) = room.seats.first_mut() {
-                            let old_suit = host.suit.clone();
-                            host.name = self.profile.name.clone();
-                            host.face = self.profile.face;
-                            host.suit = wanted_suit.clone();
-                            for seat in room.seats.iter_mut().skip(1) {
-                                if seat.suit.primary == wanted_suit.primary {
-                                    seat.suit = old_suit.clone();
-                                }
-                            }
-                        }
-                    }
-                }
-                self.sound.play_ui_click();
-                self.render_all();
-            }
-            "randomize-guest" => {
-                let fresh = UserProfile::random();
-                self.profile.name = fresh.name.clone();
-                self.profile.face = fresh.face;
-                self.profile.save();
-                if let Some(ref mut room) = self.room {
-                    if let Some(host) = room.seats.first_mut() {
-                        host.name = fresh.name;
-                        host.face = fresh.face;
-                    }
-                }
-                self.account_menu_open = false;
-                self.render_all();
+                self.start_match();
             }
             "toggle-demo-pause" => {
                 self.demo_paused = !self.demo_paused;
                 if let Some(btn) = self.doc.get_element_by_id("demo-pause-btn") {
-                    btn.set_text_content(Some(if self.demo_paused { "Resume" } else { "Pause" }));
+                    btn.set_text_content(Some(if self.demo_paused { "Resume BG" } else { "Pause BG" }));
                 }
             }
-            "preset-start" | "preset-lobby" => {
-                if let Ok(idx) = val.parse::<usize>() {
-                    if let Some(preset) = INSTANT_PRESETS.get(idx) {
-                        self.sound.play_ui_click();
-                        self.create_room(
-                            preset.title,
-                            preset.map_id,
-                            preset.max_players,
-                            preset.difficulty,
-                            preset.sudden_death,
-                            preset.local_p2,
-                            preset.bots,
-                        );
-                        self.view = View::Lobby;
-                        self.render_all();
-                        if action == "preset-start" {
-                            self.start_match();
-                        }
-                    }
-                }
-            }
-            "set-max-players" => {
+            "lobby-set-max" => {
                 if let Ok(n) = val.parse::<usize>() {
                     self.sound.play_ui_click();
-                    self.create_form.max_players = n.clamp(2, 5);
+                    self.room.max_players = n.clamp(2, 5);
+                    if self.room.seats.len() > self.room.max_players {
+                        self.room.seats.truncate(self.room.max_players);
+                    }
                     self.render_all();
                 }
             }
-            "set-map" => {
+            "lobby-set-diff" => {
                 self.sound.play_ui_click();
-                self.create_form.map_id = MapId::from_slug(&val);
+                let d = Difficulty::from_str(&val);
+                self.room.difficulty = d;
+                for s in &mut self.room.seats {
+                    if s.is_bot {
+                        s.difficulty = d;
+                    }
+                }
                 self.render_all();
             }
-            "confirm-create-room" => {
-                self.sound.play_ui_click();
-                let name = if self.create_form.room_name.trim().is_empty() {
-                    format!("{}'s room", self.profile.name)
-                } else {
-                    self.create_form.room_name.trim().to_string()
-                };
-                self.create_room(
-                    &name,
-                    self.create_form.map_id,
-                    self.create_form.max_players,
-                    self.create_form.difficulty,
-                    self.create_form.sudden_death,
-                    false,
-                    0,
-                );
-                self.view = View::Lobby;
-                self.render_all();
+            "lobby-set-timer" => {
+                if let Ok(m) = val.parse::<u32>() {
+                    self.sound.play_ui_click();
+                    self.room.duration_mins = if m >= 20 { 20 } else { 4 };
+                    self.render_all();
+                }
             }
-            "lobby-leave" => {
+            "lobby-set-map" => {
                 self.sound.play_ui_click();
-                self.room = None;
-                self.view = View::Play;
+                self.room.map_id = MapId::from_slug(&val);
                 self.render_all();
             }
             "lobby-add-bot" => {
-                self.add_bot_to_room();
+                Self::push_bot_into_room(&mut self.room, &mut self.atlas, &self.doc);
                 self.sound.play_ui_click();
                 self.render_all();
             }
             "lobby-fill-bots" => {
-                while self
-                    .room
-                    .as_ref()
-                    .map(|r| r.seats.len() < r.max_players)
-                    .unwrap_or(false)
-                {
-                    self.add_bot_to_room();
+                while self.room.seats.len() < self.room.max_players {
+                    Self::push_bot_into_room(&mut self.room, &mut self.atlas, &self.doc);
                 }
                 self.sound.play_ui_click();
                 self.render_all();
@@ -693,31 +618,152 @@ impl App {
                     self.render_all();
                 }
             }
-            "lobby-toggle-chat" => {
-                self.chat_collapsed = !self.chat_collapsed;
-                self.render_all();
+            "lobby-cycle-face" => {
+                if let Ok(idx) = val.parse::<usize>() {
+                    let mut rng = Rng::from_entropy();
+                    if let Some(seat) = self.room.seats.get_mut(idx) {
+                        if !seat.is_host {
+                            seat.face = FaceConfig {
+                                top: rng.gen_range(FACE_COUNT as usize) as u8,
+                                mid: rng.gen_range(FACE_COUNT as usize) as u8,
+                                bot: rng.gen_range(FACE_COUNT as usize) as u8,
+                            };
+                            self.sound.play_ui_click();
+                            self.render_all();
+                        }
+                    }
+                }
+            }
+            "lobby-cycle-suit" => {
+                if let Ok(idx) = val.parse::<usize>() {
+                    let new_suit = if let Some(seat) = self.room.seats.get_mut(idx) {
+                        if !seat.is_host {
+                            let cur_i = SUIT_PRESETS
+                                .iter()
+                                .position(|(_, h)| h.eq_ignore_ascii_case(&seat.suit.hex))
+                                .unwrap_or(0);
+                            let next = default_seat_suit((cur_i + 1) % SUIT_PRESETS.len());
+                            seat.suit = next.clone();
+                            Some(next)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    if let Some(suit) = new_suit {
+                        self.atlas.ensure_robot_set(&self.doc, &suit);
+                        self.sound.play_ui_click();
+                        self.render_all();
+                    }
+                }
+            }
+            "toggle-pause" => {
+                self.toggle_pause();
+            }
+            "say-gg" => {
+                if let Some(ref mut g) = self.active_match {
+                    g.say_as_primary("GG!");
+                }
+                self.sound.play_chat_pop();
             }
             "start-match" | "rematch" => {
                 self.start_match();
             }
-            "match-toggle-chat" => {
-                self.match_chat_hidden = !self.match_chat_hidden;
-                if let Some(panel) = self.doc.get_element_by_id("match-chat-panel") {
-                    let _ = panel.class_list().toggle_with_force("hidden", self.match_chat_hidden);
-                }
-                if let Some(ov) = self.doc.get_element_by_id("match-overlay") {
-                    let _ = ov.class_list().toggle_with_force("chat-hidden", self.match_chat_hidden);
-                }
-                if let Some(btn) = self.doc.get_element_by_id("match-chat-toggle-btn") {
-                    btn.set_text_content(Some(if self.match_chat_hidden {
-                        "💬 show chat"
-                    } else {
-                        "💬 hide chat"
-                    }));
+            "exit-to-lobby" => {
+                self.sound.play_ui_click();
+                self.exit_match_to_lobby();
+            }
+            "open-inline-chat" => {
+                if self.view == View::InGame {
+                    self.open_inline_chat();
                 }
             }
-            "match-leave" => {
-                self.exit_match_to_lobby();
+            "lab-suit" => {
+                if let Some(ref mut d) = self.lab_draft {
+                    d.suit_hex = val;
+                }
+                self.sound.play_ui_click();
+                self.render_all();
+            }
+            "lab-part" => {
+                if let Some((part, delta_s)) = val.split_once(':') {
+                    let delta: i32 = delta_s.parse().unwrap_or(0);
+                    if let Some(ref mut d) = self.lab_draft {
+                        let step = |cur: u8| -> u8 {
+                            ((cur as i32 + delta).rem_euclid(FACE_COUNT as i32)) as u8
+                        };
+                        match part {
+                            "top" => d.face.top = step(d.face.top),
+                            "mid" => d.face.mid = step(d.face.mid),
+                            "bot" => d.face.bot = step(d.face.bot),
+                            _ => {}
+                        }
+                    }
+                    self.sound.play_ui_click();
+                    self.render_all();
+                }
+            }
+            "lab-match-face" => {
+                if let Some(ref mut d) = self.lab_draft {
+                    d.face = FaceConfig::matched(d.face.top);
+                }
+                self.sound.play_ui_click();
+                self.render_all();
+            }
+            "lab-random-face" => {
+                let mut rng = Rng::from_entropy();
+                if let Some(ref mut d) = self.lab_draft {
+                    d.face = FaceConfig {
+                        top: rng.gen_range(FACE_COUNT as usize) as u8,
+                        mid: rng.gen_range(FACE_COUNT as usize) as u8,
+                        bot: rng.gen_range(FACE_COUNT as usize) as u8,
+                    };
+                }
+                self.sound.play_ui_click();
+                self.render_all();
+            }
+            "lab-random-all" => {
+                let mut rng = Rng::from_entropy();
+                if let Some(ref mut d) = self.lab_draft {
+                    d.face = FaceConfig {
+                        top: rng.gen_range(FACE_COUNT as usize) as u8,
+                        mid: rng.gen_range(FACE_COUNT as usize) as u8,
+                        bot: rng.gen_range(FACE_COUNT as usize) as u8,
+                    };
+                    d.suit_hex = SUIT_PRESETS[rng.gen_range(SUIT_PRESETS.len())].1.to_string();
+                }
+                self.sound.play_ui_click();
+                self.render_all();
+            }
+            "lab-save" => {
+                if let Some(draft) = self.lab_draft.take() {
+                    let clean = draft.name.trim();
+                    if !clean.is_empty() {
+                        self.profile.name = clean.to_string();
+                    }
+                    self.profile.suit_hex = draft.suit_hex;
+                    self.profile.face = draft.face.normalized();
+                    self.profile.save();
+
+                    let wanted_suit = self.profile.suit_color();
+                    self.atlas.ensure_robot_set(&self.doc, &wanted_suit);
+
+                    if let Some(host) = self.room.seats.first_mut() {
+                        let old_suit = host.suit.clone();
+                        host.name = self.profile.name.clone();
+                        host.face = self.profile.face;
+                        host.suit = wanted_suit.clone();
+                        for seat in self.room.seats.iter_mut().skip(1) {
+                            if seat.suit.primary == wanted_suit.primary {
+                                seat.suit = old_suit.clone();
+                            }
+                        }
+                    }
+                }
+                self.sound.play_ui_click();
+                self.view = View::Title;
+                self.render_all();
             }
             _ => {}
         }
@@ -728,57 +774,34 @@ impl App {
             return;
         };
         match inp.id().as_str() {
-            "room-name-input" => self.create_form.room_name = inp.value(),
-            "cust-name-input" => {
-                if let Some(ref mut d) = self.customizer_draft {
+            "lobby-room-name" => self.room.name = inp.value(),
+            "lab-name-input" => {
+                if let Some(ref mut d) = self.lab_draft {
                     d.name = inp.value();
                 }
             }
-            "cust-color-picker" => {
+            "lab-color-picker" => {
                 let hex = inp.value();
-                if let Some(ref mut d) = self.customizer_draft {
+                if let Some(ref mut d) = self.lab_draft {
                     d.suit_hex = hex;
                 }
-                self.paint_customizer_previews();
+                self.paint_lab_previews();
             }
             _ => {}
         }
     }
 
     fn handle_change(&mut self, ev: &Event) {
-        let Some(target) = ev.target() else { return };
-        if let Ok(inp) = target.clone().dyn_into::<HtmlInputElement>() {
-            if inp.name() == "bot-diff" {
-                self.create_form.difficulty = Difficulty::from_str(&inp.value());
-            } else if inp.id() == "sudden-death-chk" {
-                self.create_form.sudden_death = inp.checked();
-            } else if inp.id() == "cust-color-picker" {
-                if let Some(ref mut d) = self.customizer_draft {
-                    d.suit_hex = inp.value();
-                }
-                self.render_customizer_modal();
+        let Some(inp) = ev.target().and_then(|t| t.dyn_into::<HtmlInputElement>().ok()) else {
+            return;
+        };
+        if inp.id() == "lobby-sd-chk" {
+            self.room.sudden_death = inp.checked();
+        } else if inp.id() == "lab-color-picker" {
+            if let Some(ref mut d) = self.lab_draft {
+                d.suit_hex = inp.value();
             }
-        } else if let Ok(sel) = target.dyn_into::<HtmlSelectElement>() {
-            if sel.id() == "lobby-map-select" {
-                let m = MapId::from_slug(&sel.value());
-                if let Some(ref mut r) = self.room {
-                    r.map_id = m;
-                }
-                self.push_chat(true, None, format!("Map changed to {}.", m.name()));
-                self.render_all();
-            } else if sel.id() == "lobby-diff-select" {
-                let d = Difficulty::from_str(&sel.value());
-                if let Some(ref mut r) = self.room {
-                    r.difficulty = d;
-                    for s in &mut r.seats {
-                        if s.is_bot {
-                            s.difficulty = d;
-                        }
-                    }
-                }
-                self.push_chat(true, None, format!("Bot difficulty set to {}.", d.as_str()));
-                self.render_all();
-            }
+            self.render_all();
         }
     }
 
@@ -787,96 +810,56 @@ impl App {
             return;
         };
         let fid = form.id();
-        if fid == "lobby-chat-form" || fid == "match-chat-form" {
+        if fid == "lobby-chat-form" {
             ev.prevent_default();
-            let input_id = if fid == "lobby-chat-form" {
-                "lobby-chat-input"
-            } else {
-                "match-chat-input"
-            };
             if let Some(inp) = self
                 .doc
-                .get_element_by_id(input_id)
+                .get_element_by_id("lobby-chat-input")
                 .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
             {
                 let msg = inp.value().trim().to_string();
                 if !msg.is_empty() {
                     inp.set_value("");
                     let author = self.profile.name.clone();
-                    self.push_chat(false, Some(author), msg);
-                    self.sync_chat_dom();
-                    if fid == "match-chat-form" {
-                        let _ = inp.blur();
-                    }
+                    self.push_room_chat(false, Some(author), msg);
+                    self.sync_lobby_chat_dom();
                 }
             }
+        } else if fid == "inline-chat-form" {
+            ev.prevent_default();
+            if let Some(inp) = self
+                .doc
+                .get_element_by_id("inline-chat-input")
+                .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+            {
+                let msg = inp.value().trim().to_string();
+                if !msg.is_empty() {
+                    if let Some(ref mut g) = self.active_match {
+                        g.say_as_primary(&msg);
+                    }
+                    let author = self.profile.name.clone();
+                    self.push_room_chat(false, Some(author), msg);
+                }
+            }
+            self.close_inline_chat();
         }
     }
 
     // -------------------------------------------------------------------------
-    // Room Management
+    // Room Helpers
     // -------------------------------------------------------------------------
-    #[allow(clippy::too_many_arguments)]
-    fn create_room(
-        &mut self,
-        name: &str,
-        map_id: MapId,
-        max_players: usize,
-        difficulty: Difficulty,
-        sudden_death: bool,
-        local_p2: bool,
-        bots: usize,
-    ) {
-        let host_suit = self.profile.suit_color();
-        self.atlas.ensure_robot_set(&self.doc, &host_suit);
-
-        let host = SeatConfig {
-            id: 1,
-            name: self.profile.name.clone(),
-            is_bot: false,
-            is_host: true,
-            local_player_index: Some(0),
-            difficulty,
-            suit: host_suit,
-            face: self.profile.face,
-        };
-        self.room = Some(RoomState {
-            name: name.to_string(),
-            map_id,
-            max_players: max_players.clamp(2, 5),
-            difficulty,
-            sudden_death,
-            auto_return_lobby: true,
-            seats: vec![host],
-            chat: vec![ChatMessage {
-                is_system: true,
-                author: None,
-                text: format!("{} joined the room.", self.profile.name),
-                time: now_time_string(),
-            }],
-            next_seat_id: 2,
-        });
-        if local_p2 {
-            self.add_local_p2();
-        }
-        for _ in 0..bots {
-            self.add_bot_to_room();
-        }
-    }
-
     fn next_free_suit(seats: &[SeatConfig]) -> SuitColor {
         let used: HashSet<[u8; 3]> = seats.iter().map(|s| s.suit.primary).collect();
         for i in 0..SUIT_PRESETS.len() {
-            let candidate = default_seat_suit(i);
-            if !used.contains(&candidate.primary) {
-                return candidate;
+            let cand = default_seat_suit(i);
+            if !used.contains(&cand.primary) {
+                return cand;
             }
         }
         default_seat_suit(seats.len())
     }
 
-    fn add_bot_to_room(&mut self) {
-        let Some(ref mut room) = self.room else { return };
+    fn push_bot_into_room(room: &mut RoomState, atlas: &mut SpriteAtlas, doc: &Document) {
         if room.seats.len() >= room.max_players {
             return;
         }
@@ -907,190 +890,1086 @@ impl App {
         room.chat.push(ChatMessage {
             is_system: true,
             author: None,
-            text: format!("{bot_name} was added to the room."),
+            text: format!("{bot_name} joined."),
             time: now_time_string(),
         });
-        self.atlas.ensure_robot_set(&self.doc, &suit);
+        atlas.ensure_robot_set(doc, &suit);
     }
 
     fn add_local_p2(&mut self) {
-        let Some(ref mut room) = self.room else { return };
-        if room.seats.len() >= room.max_players {
+        if self.room.seats.len() >= self.room.max_players {
             return;
         }
-        if room.seats.iter().any(|s| s.local_player_index == Some(1)) {
+        if self.room.seats.iter().any(|s| s.local_player_index == Some(1)) {
             return;
         }
-        let suit = Self::next_free_suit(&room.seats);
-        let seat_id = room.next_seat_id;
-        room.next_seat_id += 1;
-        room.seats.push(SeatConfig {
+        let suit = Self::next_free_suit(&self.room.seats);
+        let seat_id = self.room.next_seat_id;
+        self.room.next_seat_id += 1;
+        self.room.seats.push(SeatConfig {
             id: seat_id,
             name: "Player 2".into(),
             is_bot: false,
             is_host: false,
             local_player_index: Some(1),
-            difficulty: room.difficulty,
+            difficulty: self.room.difficulty,
             suit: suit.clone(),
             face: bot_face_preset(1),
         });
-        room.chat.push(ChatMessage {
-            is_system: true,
-            author: None,
-            text: "Player 2 (WASD + Shift/E) joined the room.".into(),
-            time: now_time_string(),
-        });
+        self.push_room_chat(true, None, "Player 2 (WASD + Shift/E) joined.".into());
         self.atlas.ensure_robot_set(&self.doc, &suit);
     }
 
     fn remove_seat(&mut self, seat_id: u32) {
-        let Some(ref mut room) = self.room else { return };
-        if let Some(pos) = room.seats.iter().position(|s| s.id == seat_id && !s.is_host) {
-            let removed = room.seats.remove(pos);
-            room.chat.push(ChatMessage {
-                is_system: true,
-                author: None,
-                text: format!("{} left the room.", removed.name),
-                time: now_time_string(),
-            });
+        if let Some(pos) = self.room.seats.iter().position(|s| s.id == seat_id && !s.is_host) {
+            let removed = self.room.seats.remove(pos);
+            self.push_room_chat(true, None, format!("{} left the room.", removed.name));
         }
     }
 
-    fn push_chat(&mut self, is_system: bool, author: Option<String>, text: String) {
-        let Some(ref mut room) = self.room else { return };
-        room.chat.push(ChatMessage {
+    fn push_room_chat(&mut self, is_system: bool, author: Option<String>, text: String) {
+        self.room.chat.push(ChatMessage {
             is_system,
             author,
             text,
             time: now_time_string(),
         });
-        if room.chat.len() > 80 {
-            room.chat.remove(0);
+        if self.room.chat.len() > 60 {
+            self.room.chat.remove(0);
         }
     }
 
     // -------------------------------------------------------------------------
-    // Fullscreen Match Lifecycle
+    // Match Start / Exit
     // -------------------------------------------------------------------------
     fn start_match(&mut self) {
-        let Some(ref room) = self.room else { return };
-        if room.seats.len() < 2 {
+        if self.room.seats.len() < 2 {
             return;
         }
         self.demo_game = None;
         self.demo_canvas = None;
-        self.push_chat(true, None, "Entering the arena in 3 seconds.".into());
+        self.inline_chat_open = false;
 
-        if let Some(body) = self.doc.body() {
-            let _ = body.class_list().add_1("in-match");
-        }
-
-        let room_seats = self.room.as_ref().unwrap().seats.clone();
-        for s in &room_seats {
+        for s in &self.room.seats {
             self.atlas.ensure_robot_set(&self.doc, &s.suit);
         }
 
-        let room = self.room.as_ref().unwrap();
-        let has_p2 = room.seats.iter().any(|s| s.local_player_index == Some(1));
+        let has_p2 = self.room.seats.iter().any(|s| s.local_player_index == Some(1));
         self.input.local_two_player = has_p2;
         self.input.clear();
 
-        let game = Game::new(
-            room.map_id,
-            &room.seats,
+        let game = Game::new_with_duration(
+            self.room.map_id,
+            &self.room.seats,
             false,
-            room.sudden_death,
-            room.auto_return_lobby,
+            self.room.sudden_death,
+            self.room.auto_return_lobby,
+            (self.room.duration_mins as f64) * 60.0,
             None,
         );
 
-        let room_name = escape_html(&room.name);
-        let map_name = escape_html(room.map_id.name());
-        let sound_on = self.sound.enabled;
-
-        if let Some(slot) = self.doc.get_element_by_id("match-slot") {
-            slot.set_inner_html(&format!(
-                r##"
-                <div class="match-overlay {chat_cls}" id="match-overlay" role="dialog" aria-label="Teslatron Match">
-                  <div class="match-window">
-                    <div class="match-topbar">
-                      <div class="match-topbar-left">
-                        {logo}
-                        <span>{room_name}</span>
-                        <span class="lobby-subtitle">({map_name})</span>
-                      </div>
-                      <div class="match-topbar-right">
-                        <button type="button" class="match-bar-btn" id="match-sfx-btn" data-action="toggle-sfx">
-                          {spk} <span>{sfx_lbl}</span>
-                        </button>
-                        <button type="button" class="match-bar-btn" id="match-chat-toggle-btn" data-action="match-toggle-chat">
-                          💬 {chat_btn}
-                        </button>
-                        <button type="button" class="match-bar-btn leave" data-action="match-leave">&rarr; leave</button>
-                      </div>
-                    </div>
-                    <div class="match-body">
-                      <aside class="match-roster" id="match-roster"></aside>
-                      <div class="match-arena-wrap">
-                        <canvas class="match-arena-canvas" id="match-arena-canvas" width="{gw}" height="{gh}" role="application" aria-label="Teslatron WebAssembly arena"></canvas>
-                        <div class="match-end-actions" id="match-end-actions" style="display: none;">
-                          <button type="button" class="btn-action" data-action="rematch">rematch &raquo;</button>
-                          <button type="button" class="btn-secondary" data-action="match-leave" style="padding:10px 18px; font-size:13px;">back to lobby</button>
-                        </div>
-                      </div>
-                      <aside class="match-chat-panel {chat_hidden}" id="match-chat-panel">
-                        <div class="match-chat-messages" id="match-chat-messages"></div>
-                        <form class="match-chat-form" id="match-chat-form">
-                          <input type="text" class="text-input" id="match-chat-input" placeholder="type a message..." maxlength="160" autocomplete="off" />
-                          <button type="submit" class="chat-send-btn" title="Send">➤</button>
-                        </form>
-                      </aside>
-                    </div>
-                  </div>
-                </div>
-                "##,
-                chat_cls = if self.match_chat_hidden { "chat-hidden" } else { "" },
-                logo = ROBOT_LOGO_SVG,
-                room_name = room_name,
-                map_name = map_name,
-                spk = speaker_icon_svg(sound_on),
-                sfx_lbl = if sound_on { "sound on" } else { "muted" },
-                chat_btn = if self.match_chat_hidden { "show chat" } else { "hide chat" },
-                gw = GAME_WIDTH,
-                gh = GAME_HEIGHT,
-                chat_hidden = if self.match_chat_hidden { "hidden" } else { "" },
-            ));
-        }
-
-        self.match_canvas = self
-            .doc
-            .get_element_by_id("match-arena-canvas")
-            .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok());
         self.active_match = Some(game);
-        self.build_match_roster_dom();
-        self.update_match_roster_dom();
-        self.sync_chat_dom();
+        self.view = View::InGame;
+        if let Some(body) = self.doc.body() {
+            let _ = body.class_list().add_1("in-match");
+        }
+        self.render_all();
     }
 
     fn exit_match_to_lobby(&mut self) {
         self.active_match = None;
         self.match_canvas = None;
         self.roster_dom.clear();
+        self.inline_chat_open = false;
         self.input.clear();
         if let Some(body) = self.doc.body() {
             let _ = body.class_list().remove_1("in-match");
-        }
-        if let Some(slot) = self.doc.get_element_by_id("match-slot") {
-            slot.set_inner_html("");
         }
         self.view = View::Lobby;
         self.render_all();
     }
 
+    // -------------------------------------------------------------------------
+    // Main Window Chrome & View Renderer
+    // -------------------------------------------------------------------------
+    fn render_all(&mut self) {
+        if self.view != View::Title {
+            self.demo_game = None;
+            self.demo_canvas = None;
+        }
+
+        let rank_tier = get_rank_tier(self.profile.stats.rating);
+        let (win_title, doc_title, status_right) = match self.view {
+            View::Title => (
+                "Teslatron — Ninja Games".to_string(),
+                "Teslatron | Title Screen",
+                format!(
+                    "{} ({} pts) · {}W / {} KOs",
+                    rank_tier.title,
+                    self.profile.stats.rating,
+                    self.profile.stats.wins,
+                    self.profile.stats.eliminations
+                ),
+            ),
+            View::Lobby => (
+                format!("Teslatron — Match Lobby ({})", self.room.map_id.name()),
+                "Teslatron | Lobby",
+                "Click bot faces/colors to customize · START GAME when ready".to_string(),
+            ),
+            View::Lab => (
+                "Teslatron — Character Lab".to_string(),
+                "Teslatron | Character Lab",
+                "33 × 33 × 33 Face Slicer + Live RGB Suit Paint".to_string(),
+            ),
+            View::Manual => (
+                "Teslatron — How to Play".to_string(),
+                "Teslatron | How to Play",
+                "Arrows/WASD Move · Space Bomb · Enter Chat · P Pause".to_string(),
+            ),
+            View::About => (
+                "Teslatron — Hall of Fame & Ranks".to_string(),
+                "Teslatron | Hall of Fame",
+                format!(
+                    "Arena Rating: {} pts · Rank: {}",
+                    self.profile.stats.rating, rank_tier.title
+                ),
+            ),
+            View::InGame => (
+                "Game".to_string(),
+                "Teslatron | Game",
+                format!(
+                    "{} · Arrows/Space · ENTER chat · P pause",
+                    self.room.map_id.name()
+                ),
+            ),
+        };
+        self.doc.set_title(doc_title);
+
+        let sound_on = self.sound.enabled;
+        let in_game_cls = if self.view == View::InGame { "in-game-mode" } else { "" };
+
+        self.root.set_inner_html(&format!(
+            r##"
+            <div class="desktop-stage">
+              <div class="xp-window {in_game_cls}">
+                <div class="xp-titlebar">
+                  <div class="xp-title-left">
+                    {logo}
+                    <span class="xp-title-text">{win_title}</span>
+                  </div>
+                  <div class="xp-title-controls">
+                    <button type="button" class="xp-sfx-pill" id="xp-sfx-btn" data-action="toggle-sfx" title="Toggle Retro Web Audio SFX">
+                      {spk} <span>{sfx_lbl}</span>
+                    </button>
+                    <button type="button" class="xp-win-btn" data-action="nav" data-val="title" title="Main Menu">_</button>
+                    <button type="button" class="xp-win-btn" data-action="nav" data-val="lobby" title="Match Lobby">□</button>
+                    <button type="button" class="xp-win-btn close" data-action="win-close" title="Back / Exit Match">×</button>
+                  </div>
+                </div>
+
+                <div class="xp-body" id="xp-body"></div>
+
+                <div class="xp-statusbar">
+                  <div class="xp-status-left">
+                    <span>Rust WebAssembly Applet</span>
+                  </div>
+                  <div class="xp-status-right">
+                    <span>{status_right}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            "##,
+            in_game_cls = in_game_cls,
+            logo = ROBOT_LOGO_SVG,
+            win_title = escape_html(&win_title),
+            spk = speaker_icon_svg(sound_on),
+            sfx_lbl = if sound_on { "SFX" } else { "Mute" },
+            status_right = escape_html(&status_right),
+        ));
+
+        let body = self.doc.get_element_by_id("xp-body").unwrap();
+        match self.view {
+            View::Title => self.render_title_screen(&body),
+            View::Lobby => self.render_lobby_screen(&body),
+            View::Lab => self.render_lab_screen(&body),
+            View::Manual => self.render_manual_screen(&body),
+            View::About => self.render_about_screen(&body),
+            View::InGame => self.render_ingame_screen(&body),
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // SCREEN 1: REIMAGINED 2001 ARCADE TITLE SCREEN
+    // -------------------------------------------------------------------------
+    fn render_title_screen(&mut self, body: &Element) {
+        let suit = self.profile.suit_color();
+        self.atlas.ensure_robot_set(&self.doc, &suit);
+        let rating = self.profile.stats.rating;
+        let wins = self.profile.stats.wins;
+        let kos = self.profile.stats.eliminations;
+        let tier = get_rank_tier(rating);
+
+        body.set_inner_html(&format!(
+            r##"
+            <div class="title-screen">
+              <canvas class="title-bg-canvas" id="title-bg-canvas" width="715" height="605"></canvas>
+              <div class="title-scrim"></div>
+
+              <div class="title-foreground">
+                <div class="title-header-logo">
+                  <img src="./assets/images/classic-logo.svg" alt="TESLATRON" class="title-logo-img" />
+                  <span class="title-ribbon">Ninja Games Arcade · Rust WebAssembly Edition</span>
+                </div>
+
+                <div class="title-center-grid">
+                  <div class="title-menu-stack">
+                    <button type="button" class="btn-arcade-primary" data-action="nav" data-val="lobby">
+                      PLAY ARENA &raquo;
+                    </button>
+                    <button type="button" class="btn-arcade-primary" style="background:linear-gradient(180deg,#1c8c38 0%,#126927 100%);" data-action="quick-match">
+                      QUICK 4P MATCH &raquo;
+                    </button>
+                    <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="lab">
+                      CHARACTER LAB (Face &amp; Suit)
+                    </button>
+                    <div class="title-menu-row">
+                      <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="manual">HOW TO PLAY</button>
+                      <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="about">HALL OF FAME</button>
+                    </div>
+                  </div>
+
+                  <div class="title-profile-box">
+                    <div class="title-id-card" style="background:{card_bg}; border-color:#000000;">
+                      <div class="title-id-name">
+                        <span>{pname}</span>
+                        <span class="rank-pill" style="background:{rcol};">{rank}</span>
+                      </div>
+                      <div class="title-id-body">
+                        <canvas class="title-id-face" id="title-face-canvas" width="58" height="78"></canvas>
+                        <canvas class="title-id-robot" id="title-robot-canvas" width="64" height="92"></canvas>
+                      </div>
+                    </div>
+                    <div class="title-rank-strip">
+                      <span><strong>{rating} pts</strong></span>
+                      <span>{wins}W · {kos} KOs</span>
+                    </div>
+                    <button type="button" class="btn-mini" style="width:100%; padding:5px;" data-action="nav" data-val="lab">
+                      Customize Face &amp; Suit &raquo;
+                    </button>
+                  </div>
+                </div>
+
+                <div class="title-ticker">
+                  <span>★ ARROWS / WASD: Move &nbsp; ★ SPACE: Bomb &nbsp; ★ ENTER: Speech Bubbles &nbsp; ★ P: Pause</span>
+                  <button type="button" class="btn-mini" id="demo-pause-btn" data-action="toggle-demo-pause">Pause BG</button>
+                </div>
+              </div>
+            </div>
+            "##,
+            card_bg = suit.card_bg,
+            pname = escape_html(&self.profile.name),
+            rcol = tier.color,
+            rank = escape_html(tier.title),
+            rating = rating,
+            wins = wins,
+            kos = kos,
+        ));
+
+        if let Some(fc) = self
+            .doc
+            .get_element_by_id("title-face-canvas")
+            .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
+        {
+            self.atlas.render_face(&self.doc, &self.profile.face, &fc, false);
+        }
+        if let Some(rc) = self
+            .doc
+            .get_element_by_id("title-robot-canvas")
+            .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
+        {
+            if let Some(set) = self.atlas.get_robot_set(suit.primary) {
+                draw_canvas_fit(&rc, &set.victory[1]);
+            }
+        }
+
+        self.demo_paused = false;
+        self.demo_canvas = self
+            .doc
+            .get_element_by_id("title-bg-canvas")
+            .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok());
+        self.demo_game = Some(Game::new_demo());
+    }
+
+    // -------------------------------------------------------------------------
+    // SCREEN 2: REIMAGINED CLASSIC APPLET LOBBY & MAP ROOM
+    // -------------------------------------------------------------------------
+    fn render_lobby_screen(&mut self, body: &Element) {
+        let has_open = self.room.seats.len() < self.room.max_players;
+        let has_p2 = self.room.seats.iter().any(|s| s.local_player_index == Some(1));
+        let can_start = self.room.seats.len() >= 2;
+
+        let mut seats_html = String::new();
+        for i in 0..self.room.max_players {
+            if let Some(seat) = self.room.seats.get(i) {
+                let dark_bg = format!(
+                    "rgb({},{},{})",
+                    ((seat.suit.primary[0] as f32) * 0.58) as u8,
+                    ((seat.suit.primary[1] as f32) * 0.58) as u8,
+                    ((seat.suit.primary[2] as f32) * 0.58) as u8,
+                );
+                let role_txt = if seat.is_host {
+                    "You · Host (Arrows + Space)"
+                } else if seat.local_player_index == Some(1) {
+                    "Local Player 2 (WASD + Shift/E)"
+                } else {
+                    match seat.difficulty {
+                        Difficulty::Classic => "CPU · Classic AI",
+                        Difficulty::Smart => "CPU · Smart AI",
+                        Difficulty::Ruthless => "CPU · Ruthless AI",
+                    }
+                };
+                let (face_attr, right_btns) = if seat.is_host {
+                    (
+                        "".to_string(),
+                        r#"<button type="button" class="btn-mini" data-action="nav" data-val="lab">edit</button>"#.to_string(),
+                    )
+                } else {
+                    (
+                        format!(
+                            r#"clickable" data-action="lobby-cycle-face" data-val="{i}" title="Click to shuffle face"#
+                        ),
+                        format!(
+                            r#"<button type="button" class="lobby-suit-btn" style="background:{hex};" data-action="lobby-cycle-suit" data-val="{i}" title="Cycle suit color"></button>
+                               <button type="button" class="btn-mini danger" data-action="lobby-remove-seat" data-val="{sid}">kick</button>"#,
+                            hex = escape_html(&seat.suit.hex),
+                            i = i,
+                            sid = seat.id,
+                        ),
+                    )
+                };
+                seats_html.push_str(&format!(
+                    r#"<div class="lobby-seat-row" style="background:{bg};">
+                      <canvas class="lobby-seat-face {face_attr}" data-seat-idx="{i}" width="58" height="78"></canvas>
+                      <div class="lobby-seat-info">
+                        <div class="lobby-seat-nameplate">{name}</div>
+                        <div class="lobby-seat-meta">{role}</div>
+                      </div>
+                      {btn}
+                    </div>"#,
+                    bg = dark_bg,
+                    face_attr = face_attr,
+                    i = i,
+                    name = escape_html(&seat.name),
+                    role = role_txt,
+                    btn = right_btns,
+                ));
+            } else {
+                seats_html.push_str(&format!(
+                    r#"<div class="lobby-seat-row open">
+                      <canvas class="lobby-seat-face" data-open-seat="true" width="58" height="78"></canvas>
+                      <div class="lobby-seat-info">
+                        <div class="lobby-seat-meta">Seat {} — Open</div>
+                      </div>
+                      <button type="button" class="btn-mini" data-action="lobby-add-bot">+ Bot</button>
+                    </div>"#,
+                    i + 1
+                ));
+            }
+        }
+
+        let mut map_cards = String::new();
+        for m in MapId::ALL {
+            map_cards.push_str(&format!(
+                r#"<button type="button" class="map-card-btn {sel}" data-action="lobby-set-map" data-val="{slug}">
+                  <canvas class="map-card-canvas" data-preview-map="{slug}" width="195" height="165"></canvas>
+                  <span class="map-card-name">{name}</span>
+                </button>"#,
+                sel = if self.room.map_id == m { "selected" } else { "" },
+                slug = m.slug(),
+                name = escape_html(m.name()),
+            ));
+        }
+
+        let mut max_btns = String::new();
+        for n in 2..=5 {
+            max_btns.push_str(&format!(
+                r#"<button type="button" class="seg-btn {sel}" data-action="lobby-set-max" data-val="{n}">{n}</button>"#,
+                sel = if self.room.max_players == n { "selected" } else { "" },
+                n = n,
+            ));
+        }
+
+        body.set_inner_html(&format!(
+            r##"
+            <div class="applet-subscreen">
+              <div class="applet-toolbar">
+                <h2>Match Lobby · <span style="color:var(--action-red);">{map_name}</span></h2>
+                <div style="display:flex; gap:6px;">
+                  {fill_btn}
+                  {p2_btn}
+                </div>
+              </div>
+
+              <div class="lobby-grid">
+                <div class="lobby-left-col">
+                  <div class="applet-panel">
+                    <div class="applet-panel-head"><span>Room Settings</span></div>
+                    <div class="applet-panel-body">
+                      <div class="lobby-settings-grid">
+                        <div>
+                          <span class="field-label">Max Players</span>
+                          <div class="seg-btn-row">{max_btns}</div>
+                        </div>
+                        <div>
+                          <span class="field-label">Bot AI</span>
+                          <div class="seg-btn-row">
+                            <button type="button" class="seg-btn {dc}" data-action="lobby-set-diff" data-val="classic">Classic</button>
+                            <button type="button" class="seg-btn {ds}" data-action="lobby-set-diff" data-val="smart">Smart</button>
+                            <button type="button" class="seg-btn {dr}" data-action="lobby-set-diff" data-val="ruthless">Ruthless</button>
+                          </div>
+                        </div>
+                        <div>
+                          <span class="field-label">Match Timer</span>
+                          <div class="seg-btn-row">
+                            <button type="button" class="seg-btn {t4}" data-action="lobby-set-timer" data-val="4">4:00</button>
+                            <button type="button" class="seg-btn {t20}" data-action="lobby-set-timer" data-val="20">20:00 Classic</button>
+                          </div>
+                        </div>
+                        <div style="display:flex; align-items:flex-end;">
+                          <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; cursor:pointer; padding-bottom:4px;">
+                            <input type="checkbox" id="lobby-sd-chk" {sd} style="accent-color:var(--action-red);" />
+                            Sudden Death (0:30)
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="applet-panel" style="flex:1;">
+                    <div class="applet-panel-head">
+                      <span>Players ({cur}/{max})</span>
+                      <span style="font-weight:400; color:#555;">Sharp Applet Roster</span>
+                    </div>
+                    <div class="applet-panel-body">
+                      <div class="lobby-seats-list">{seats_html}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="lobby-right-col">
+                  <div class="applet-panel">
+                    <div class="applet-panel-head">
+                      <span>Select Classic Map</span>
+                      <span style="font-weight:400; color:#555;">{map_desc}</span>
+                    </div>
+                    <div class="applet-panel-body">
+                      <div class="map-grid-2x2">{map_cards}</div>
+                    </div>
+                  </div>
+
+                  <div class="applet-panel" style="flex:1;">
+                    <div class="applet-panel-head"><span>Room Chat</span></div>
+                    <div class="lobby-chat-box" id="lobby-chat-messages"></div>
+                    <form class="lobby-chat-form" id="lobby-chat-form">
+                      <input type="text" class="text-input" id="lobby-chat-input" placeholder="Say hello..." maxlength="120" autocomplete="off" />
+                      <button type="submit" class="btn-mini">Send</button>
+                    </form>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lobby-footer-bar">
+                <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="title">&laquo; Title Screen</button>
+                <button type="button" class="btn-arcade-primary" data-action="start-match" {dis}>START GAME &raquo;</button>
+              </div>
+            </div>
+            "##,
+            map_name = escape_html(self.room.map_id.name()),
+            fill_btn = if has_open {
+                r#"<button type="button" class="btn-mini" data-action="lobby-fill-bots">+ Fill Bots</button>"#
+            } else {
+                ""
+            },
+            p2_btn = if has_open && !has_p2 {
+                r#"<button type="button" class="btn-mini" data-action="lobby-add-p2">+ Local P2 (WASD)</button>"#
+            } else {
+                ""
+            },
+            max_btns = max_btns,
+            dc = if self.room.difficulty == Difficulty::Classic { "selected" } else { "" },
+            ds = if self.room.difficulty == Difficulty::Smart { "selected" } else { "" },
+            dr = if self.room.difficulty == Difficulty::Ruthless { "selected" } else { "" },
+            t4 = if self.room.duration_mins == 4 { "selected" } else { "" },
+            t20 = if self.room.duration_mins == 20 { "selected" } else { "" },
+            sd = if self.room.sudden_death { "checked" } else { "" },
+            cur = self.room.seats.len(),
+            max = self.room.max_players,
+            seats_html = seats_html,
+            map_desc = escape_html(self.room.map_id.description()),
+            map_cards = map_cards,
+            dis = if can_start { "" } else { "disabled" },
+        ));
+
+        if let Ok(nodes) = body.query_selector_all("[data-seat-idx]") {
+            for i in 0..nodes.length() {
+                if let Some(c) = nodes.item(i).and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok()) {
+                    if let Ok(idx) = c.get_attribute("data-seat-idx").unwrap_or_default().parse::<usize>() {
+                        if let Some(seat) = self.room.seats.get(idx) {
+                            self.atlas.render_face(&self.doc, &seat.face, &c, false);
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(nodes) = body.query_selector_all("[data-open-seat]") {
+            for i in 0..nodes.length() {
+                if let Some(c) = nodes.item(i).and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok()) {
+                    draw_canvas_fit(&c, &self.atlas.open_seat_avatar);
+                }
+            }
+        }
+        if let Ok(nodes) = body.query_selector_all("[data-preview-map]") {
+            for i in 0..nodes.length() {
+                if let Some(c) = nodes.item(i).and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok()) {
+                    let slug = c.get_attribute("data-preview-map").unwrap_or_default();
+                    render_map_preview(&c, MapId::from_slug(&slug), &self.atlas);
+                }
+            }
+        }
+        self.sync_lobby_chat_dom();
+    }
+
+    fn sync_lobby_chat_dom(&self) {
+        let Some(el) = self.doc.get_element_by_id("lobby-chat-messages") else {
+            return;
+        };
+        let mut html = String::new();
+        for m in &self.room.chat {
+            if m.is_system {
+                html.push_str(&format!(
+                    r#"<div class="chat-row"><span style="color:#4b473e;">{}</span><span class="chat-time">{}</span></div>"#,
+                    escape_html(&m.text),
+                    escape_html(&m.time)
+                ));
+            } else {
+                html.push_str(&format!(
+                    r#"<div class="chat-row"><span><strong>{}:</strong> {}</span><span class="chat-time">{}</span></div>"#,
+                    escape_html(m.author.as_deref().unwrap_or("Player")),
+                    escape_html(&m.text),
+                    escape_html(&m.time)
+                ));
+            }
+        }
+        el.set_inner_html(&html);
+        el.set_scroll_top(el.scroll_height());
+    }
+
+    // -------------------------------------------------------------------------
+    // SCREEN 3: CHARACTER LAB (3-PART FACE SLICER + LIVE RGB SUIT PAINT BAY)
+    // -------------------------------------------------------------------------
+    fn render_lab_screen(&mut self, body: &Element) {
+        if self.lab_draft.is_none() {
+            self.lab_draft = Some(LabDraft {
+                name: self.profile.name.clone(),
+                suit_hex: self.profile.suit_hex.clone(),
+                face: self.profile.face,
+            });
+        }
+        let draft = self.lab_draft.as_ref().unwrap();
+
+        let suit_swatches: String = SUIT_PRESETS
+            .iter()
+            .map(|(lbl, hex)| {
+                format!(
+                    r#"<button type="button" class="swatch-btn {sel}" style="background:{hex};" title="{lbl}" data-action="lab-suit" data-val="{hex}"></button>"#,
+                    sel = if draft.suit_hex.eq_ignore_ascii_case(hex) { "selected" } else { "" },
+                )
+            })
+            .collect();
+
+        body.set_inner_html(&format!(
+            r##"
+            <div class="applet-subscreen">
+              <div class="applet-toolbar">
+                <h2>Character Lab · Face Slicer &amp; Suit Paint</h2>
+                <button type="button" class="btn-mini" data-action="lab-random-all">Randomize All</button>
+              </div>
+
+              <div class="lab-grid">
+                <div class="lab-stage">
+                  <canvas class="lab-face-big" id="lab-face-canvas" width="116" height="156"></canvas>
+                  <div class="lab-pedestal">
+                    <canvas id="lab-rb-left" width="54" height="92" style="width:40px; height:68px;"></canvas>
+                    <canvas id="lab-rb-down" width="62" height="92" style="width:46px; height:68px;"></canvas>
+                    <canvas id="lab-rb-right" width="54" height="92" style="width:40px; height:68px;"></canvas>
+                    <canvas id="lab-rb-win" width="64" height="92" style="width:48px; height:68px;"></canvas>
+                  </div>
+                  <div style="font-size:11px; color:#4b473e; text-align:center;">
+                    Live RGB suit recoloring across all 4 directions &amp; victory pose
+                  </div>
+                </div>
+
+                <div class="applet-panel">
+                  <div class="applet-panel-head"><span>Pilot Identity &amp; Customization</span></div>
+                  <div class="applet-panel-body" style="display:flex; flex-direction:column; gap:14px;">
+                    <div>
+                      <label class="field-label" for="lab-name-input">Pilot Callsign</label>
+                      <input type="text" id="lab-name-input" class="text-input" maxlength="20" value="{name}" />
+                    </div>
+
+                    <div>
+                      <span class="field-label">Robot Suit Color (Presets or Custom RGB)</span>
+                      <div class="swatch-row">
+                        {suits}
+                        <label class="custom-color-wrap" title="Pick any custom RGB color">
+                          <input type="color" id="lab-color-picker" class="custom-color-input" value="{suit_hex}" />
+                          <span>custom</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div>
+                      <span class="field-label">Mix &amp; Match Classic Face Parts (35,937 Combos)</span>
+                      <div class="face-stepper-row">
+                        <span class="face-stepper-label">Hair / Hat</span>
+                        <button type="button" class="face-stepper-btn" data-action="lab-part" data-val="top:-1">&lsaquo;</button>
+                        <span class="face-stepper-val">{top_n} / {fc}</span>
+                        <button type="button" class="face-stepper-btn" data-action="lab-part" data-val="top:+1">&rsaquo;</button>
+                      </div>
+                      <div class="face-stepper-row">
+                        <span class="face-stepper-label">Eyes / Shades</span>
+                        <button type="button" class="face-stepper-btn" data-action="lab-part" data-val="mid:-1">&lsaquo;</button>
+                        <span class="face-stepper-val">{mid_n} / {fc}</span>
+                        <button type="button" class="face-stepper-btn" data-action="lab-part" data-val="mid:+1">&rsaquo;</button>
+                      </div>
+                      <div class="face-stepper-row">
+                        <span class="face-stepper-label">Mouth / Shirt</span>
+                        <button type="button" class="face-stepper-btn" data-action="lab-part" data-val="bot:-1">&lsaquo;</button>
+                        <span class="face-stepper-val">{bot_n} / {fc}</span>
+                        <button type="button" class="face-stepper-btn" data-action="lab-part" data-val="bot:+1">&rsaquo;</button>
+                      </div>
+                      <div style="display:flex; gap:8px; margin-top:8px;">
+                        <button type="button" class="btn-mini" data-action="lab-match-face">Match Full Face</button>
+                        <button type="button" class="btn-mini" data-action="lab-random-face">Shuffle Parts</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lobby-footer-bar">
+                <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="title">&laquo; Cancel</button>
+                <button type="button" class="btn-arcade-primary" data-action="lab-save">Save Pilot &raquo;</button>
+              </div>
+            </div>
+            "##,
+            name = escape_html(&draft.name),
+            suits = suit_swatches,
+            suit_hex = escape_html(&draft.suit_hex),
+            top_n = (draft.face.top % FACE_COUNT) + 1,
+            mid_n = (draft.face.mid % FACE_COUNT) + 1,
+            bot_n = (draft.face.bot % FACE_COUNT) + 1,
+            fc = FACE_COUNT,
+        ));
+
+        self.paint_lab_previews();
+    }
+
+    fn paint_lab_previews(&mut self) {
+        let Some(ref draft) = self.lab_draft else { return };
+        let face = draft.face;
+        let suit = SuitColor::from_hex(&draft.suit_hex, "Custom");
+        self.atlas.ensure_robot_set(&self.doc, &suit);
+
+        if let Some(fc) = self
+            .doc
+            .get_element_by_id("lab-face-canvas")
+            .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
+        {
+            self.atlas.render_face(&self.doc, &face, &fc, false);
+        }
+        self.paint_lab_robots();
+    }
+
+    fn paint_lab_robots(&mut self) {
+        let Some(ref draft) = self.lab_draft else { return };
+        let suit = SuitColor::from_hex(&draft.suit_hex, "Custom");
+        self.atlas.ensure_robot_set(&self.doc, &suit);
+
+        let step = (self.lab_anim_elapsed * 6.5) as usize;
+        const WALK_SEQ: [usize; 6] = [0, 1, 2, 3, 2, 1];
+        let wf = WALK_SEQ[step % WALK_SEQ.len()];
+        let vf = step % 2;
+
+        if let Some(set) = self.atlas.get_robot_set(suit.primary) {
+            for (id, src) in [
+                ("lab-rb-left", set.walk_frame(Direction::Left, wf)),
+                ("lab-rb-down", set.walk_frame(Direction::Down, wf)),
+                ("lab-rb-right", set.walk_frame(Direction::Right, wf)),
+                ("lab-rb-win", &set.victory[vf]),
+            ] {
+                if let Some(c) = self
+                    .doc
+                    .get_element_by_id(id)
+                    .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
+                {
+                    draw_canvas_fit(&c, src);
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // SCREEN 4: HOW TO PLAY MANUAL
+    // -------------------------------------------------------------------------
+    fn render_manual_screen(&self, body: &Element) {
+        body.set_inner_html(
+            r##"
+            <div class="applet-subscreen">
+              <div class="applet-toolbar">
+                <h2>Arcade Manual · How to Play Teslatron</h2>
+                <button type="button" class="btn-mini" data-action="nav" data-val="lobby">Go to Lobby &raquo;</button>
+              </div>
+
+              <div class="manual-grid">
+                <div class="applet-panel">
+                  <div class="applet-panel-head"><span>Controls</span></div>
+                  <div class="applet-panel-body" style="display:flex; flex-direction:column; gap:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <strong>Move Robot (P1)</strong>
+                      <span><span class="keycap">↑</span> <span class="keycap">←</span> <span class="keycap">↓</span> <span class="keycap">→</span></span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <strong>Plant Tesla Bomb (P1)</strong>
+                      <span class="keycap" style="min-width:86px;">Space</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <strong>In-Game Speech Bubble</strong>
+                      <span class="keycap" style="min-width:86px;">Enter</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <strong>Pause / Resume Match</strong>
+                      <span><span class="keycap">P</span> / <span class="keycap">Esc</span></span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding-top:6px; border-top:1px solid #e5dfd0;">
+                      <strong>Local Player 2 (when added)</strong>
+                      <span><span class="keycap">WASD</span> + <span class="keycap">Shift</span></span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="applet-panel">
+                  <div class="applet-panel-head"><span>Power-Ups</span></div>
+                  <div class="applet-panel-body">
+                    <div class="powerup-manual-list">
+                      <div class="powerup-manual-card">
+                        <canvas class="manual-pu" data-pu="bomb" width="33" height="32"></canvas>
+                        <div><strong>Extra Bomb</strong><div style="font-size:11px; color:#555;">Plant more bombs at once (max 7).</div></div>
+                      </div>
+                      <div class="powerup-manual-card">
+                        <canvas class="manual-pu" data-pu="lightning" width="33" height="32"></canvas>
+                        <div><strong>Longer Blasts</strong><div style="font-size:11px; color:#555;">Extends electric beam range (max 7).</div></div>
+                      </div>
+                      <div class="powerup-manual-card">
+                        <canvas class="manual-pu" data-pu="boot" width="33" height="32"></canvas>
+                        <div><strong>Speed Boost</strong><div style="font-size:11px; color:#555;">Faster movement &amp; tighter dodges.</div></div>
+                      </div>
+                      <div class="powerup-manual-card">
+                        <canvas class="manual-pu" data-pu="heart" width="33" height="32"></canvas>
+                        <div><strong>Extra Life</strong><div style="font-size:11px; color:#555;">Adds +1 red heart (max 7).</div></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="applet-panel">
+                <div class="applet-panel-head"><span>Pro Tips</span></div>
+                <div class="applet-panel-body" style="font-size:12px; color:#2b2923; display:flex; flex-direction:column; gap:5px;">
+                  <div>• Blast sparkling blue energy blocks to open paths and uncover hidden power-ups.</div>
+                  <div>• Bombs trigger instant <strong>chain reactions</strong> when hit by another explosion — use chains to trap opponents!</div>
+                  <div>• Win matches on Classic, Smart, or Ruthless AI to climb the Arena Rating ladder all the way to <strong>Tesla God</strong>!</div>
+                </div>
+              </div>
+
+              <div class="lobby-footer-bar">
+                <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="title">&laquo; Title Screen</button>
+                <button type="button" class="btn-arcade-primary" data-action="quick-match">Quick 4P Match &raquo;</button>
+              </div>
+            </div>
+            "##,
+        );
+
+        if let Ok(nodes) = body.query_selector_all(".manual-pu") {
+            for i in 0..nodes.length() {
+                if let Some(c) = nodes.item(i).and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok()) {
+                    let kind = match c.get_attribute("data-pu").unwrap_or_default().as_str() {
+                        "bomb" => PowerUpType::Bomb,
+                        "boot" => PowerUpType::Boot,
+                        "heart" => PowerUpType::Heart,
+                        _ => PowerUpType::Lightning,
+                    };
+                    draw_canvas_fit(&c, self.atlas.powerup_sprite(kind, 0));
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // SCREEN 5: GLOBALFUN-STYLE HALL OF FAME & TESLA GOD RANK LADDER
+    // -------------------------------------------------------------------------
+    fn render_about_screen(&self, body: &Element) {
+        let s = &self.profile.stats;
+        let cur_tier = get_rank_tier(s.rating);
+        let next_tier = next_rank_tier(s.rating);
+
+        struct BoardRow {
+            name: String,
+            rating: i32,
+            wins: u32,
+            kos: u32,
+            suit_hex: String,
+            face: FaceConfig,
+            is_you: bool,
+        }
+
+        let mut rows: Vec<BoardRow> = CLASSIC_LEGENDS
+            .iter()
+            .map(|l| BoardRow {
+                name: l.name.to_string(),
+                rating: l.rating,
+                wins: l.wins,
+                kos: l.kos,
+                suit_hex: l.suit_hex.to_string(),
+                face: FaceConfig {
+                    top: l.face.0,
+                    mid: l.face.1,
+                    bot: l.face.2,
+                },
+                is_you: false,
+            })
+            .collect();
+
+        rows.push(BoardRow {
+            name: self.profile.name.clone(),
+            rating: s.rating,
+            wins: s.wins,
+            kos: s.eliminations,
+            suit_hex: self.profile.suit_hex.clone(),
+            face: self.profile.face,
+            is_you: true,
+        });
+        rows.sort_by(|a, b| b.rating.cmp(&a.rating).then(b.wins.cmp(&a.wins)));
+
+        let mut rows_html = String::new();
+        for (idx, r) in rows.iter().enumerate() {
+            let tier = get_rank_tier(r.rating);
+            let cls = if r.is_you { "hof-row-you" } else { "" };
+            let badge = if r.is_you {
+                r#" <span style="color:var(--action-red); font-size:10px;">(YOU)</span>"#
+            } else {
+                ""
+            };
+            rows_html.push_str(&format!(
+                r#"<tr class="{cls}">
+                  <td><strong>#{pos}</strong></td>
+                  <td>
+                    <div class="hof-pilot-cell">
+                      <canvas class="hof-face" data-hof-idx="{idx}" width="58" height="78"></canvas>
+                      <span class="hof-suit-pip" style="background:{hex};"></span>
+                      <span>{name}{badge}</span>
+                    </div>
+                  </td>
+                  <td><span class="rank-pill" style="background:{rcol};">{rank}</span></td>
+                  <td><strong>{rating}</strong></td>
+                  <td>{wins}W / {kos}</td>
+                </tr>"#,
+                cls = cls,
+                pos = idx + 1,
+                idx = idx,
+                hex = escape_html(&r.suit_hex),
+                name = escape_html(&r.name),
+                badge = badge,
+                rcol = tier.color,
+                rank = escape_html(tier.title),
+                rating = r.rating,
+                wins = r.wins,
+                kos = r.kos,
+            ));
+        }
+
+        let mut ladder_html = String::new();
+        for tier in RANK_TIERS.iter().rev() {
+            let is_cur = tier.title == cur_tier.title;
+            let cls = if is_cur { "current" } else { "" };
+            let req = if tier.min_rating == 0 {
+                "Start".to_string()
+            } else {
+                format!("{}+ pts", tier.min_rating)
+            };
+            ladder_html.push_str(&format!(
+                r#"<div class="rank-ladder-row {cls}">
+                  <span class="rank-pill" style="background:{col};">{title}</span>
+                  <span>{req}</span>
+                </div>"#,
+                cls = cls,
+                col = tier.color,
+                title = escape_html(tier.title),
+                req = req,
+            ));
+        }
+
+        let progress_html = if let Some(nt) = next_tier {
+            let span = (nt.min_rating - cur_tier.min_rating).max(1) as f64;
+            let pct = (((s.rating - cur_tier.min_rating) as f64 / span) * 100.0).clamp(4.0, 100.0);
+            format!(
+                r#"<div class="rank-progress-wrap">
+                  <div style="display:flex; justify-content:space-between;">
+                    <span>Next: <strong>{nt_title}</strong></span>
+                    <span>{rem} pts to go</span>
+                  </div>
+                  <div class="rank-progress-track">
+                    <div class="rank-progress-fill" style="width:{pct:.0}%;"></div>
+                  </div>
+                </div>"#,
+                nt_title = escape_html(nt.title),
+                rem = (nt.min_rating - s.rating).max(0),
+                pct = pct,
+            )
+        } else {
+            r#"<div class="rank-progress-wrap"><strong>★ Maximum Rank Achieved — You are a Tesla God!</strong></div>"#.to_string()
+        };
+
+        body.set_inner_html(&format!(
+            r##"
+            <div class="applet-subscreen">
+              <div class="applet-toolbar">
+                <h2>Hall of Fame &amp; Arena Rankings</h2>
+                <span style="display:flex; align-items:center; gap:8px; font-size:12px; font-weight:700;">
+                  <span class="rank-pill" style="background:{cur_col};">{cur_title}</span>
+                  <span>{rating} pts · Best Streak: {streak}W</span>
+                </span>
+              </div>
+
+              <div class="hof-grid">
+                <div class="applet-panel">
+                  <div class="applet-panel-head">
+                    <span>Classic Legends &amp; Your Standing</span>
+                    <span style="font-weight:400; color:#555;">GlobalFun Era Tribute</span>
+                  </div>
+                  <div style="overflow-x:auto;">
+                    <table class="hof-table">
+                      <thead>
+                        <tr><th>#</th><th>Pilot</th><th>Rank</th><th>Rating</th><th>W / KO</th></tr>
+                      </thead>
+                      <tbody>{rows_html}</tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                  <div class="applet-panel">
+                    <div class="applet-panel-head"><span>Rank Ladder (to Tesla God)</span></div>
+                    <div class="applet-panel-body">
+                      <div class="rank-ladder-list">{ladder_html}</div>
+                      {progress_html}
+                    </div>
+                  </div>
+
+                  <div class="applet-panel">
+                    <div class="applet-panel-head"><span>Ninja Games History (1999)</span></div>
+                    <div class="applet-panel-body" style="font-size:11.5px; line-height:1.45; color:#2b2923;">
+                      Created in Gothenburg, Sweden by <strong>Maciek Drejak</strong> &amp; <strong>Jesper “Duffe” Skoog</strong>
+                      for Aftonbladet, Blip.se, and GlobalFun — rebuilt here in <strong>100% pure Rust + WebAssembly</strong>.
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lobby-footer-bar">
+                <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="title">&laquo; Title Screen</button>
+                <button type="button" class="btn-arcade-primary" data-action="nav" data-val="lobby">Enter Match Lobby &raquo;</button>
+              </div>
+            </div>
+            "##,
+            cur_col = cur_tier.color,
+            cur_title = escape_html(cur_tier.title),
+            rating = s.rating,
+            streak = s.best_streak,
+            rows_html = rows_html,
+            ladder_html = ladder_html,
+            progress_html = progress_html,
+        ));
+
+        if let Ok(nodes) = body.query_selector_all("[data-hof-idx]") {
+            for i in 0..nodes.length() {
+                if let Some(c) = nodes.item(i).and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok()) {
+                    if let Ok(idx) = c.get_attribute("data-hof-idx").unwrap_or_default().parse::<usize>() {
+                        if let Some(r) = rows.get(idx) {
+                            self.atlas.render_face(&self.doc, &r.face, &c, false);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // SCREEN 6: 1:1 AUTHENTIC IN-GAME APPLET WINDOW (EXACT MATCH TO image.png!)
+    // -------------------------------------------------------------------------
+    fn render_ingame_screen(&mut self, body: &Element) {
+        body.set_inner_html(&format!(
+            r##"
+            <div class="ingame-layout">
+              <aside class="ingame-sidebar" id="ingame-sidebar"></aside>
+
+              <div class="ingame-arena-wrap">
+                <canvas
+                  class="ingame-arena-canvas"
+                  id="match-arena-canvas"
+                  width="{gw}"
+                  height="{gh}"
+                  role="application"
+                  aria-label="Teslatron Arena"
+                ></canvas>
+
+                <form class="inline-chat-bar" id="inline-chat-form">
+                  <span class="inline-chat-prompt">Chat &gt;</span>
+                  <input type="text" class="inline-chat-input" id="inline-chat-input" placeholder="Type message and press ENTER (ESC to cancel)..." maxlength="60" autocomplete="off" />
+                  <button type="submit" class="btn-mini">Send</button>
+                </form>
+
+                <div class="ingame-pause-actions" id="ingame-pause-actions">
+                  <button type="button" class="btn-arcade-primary" data-action="toggle-pause">Resume &raquo;</button>
+                  <button type="button" class="btn-arcade-secondary" data-action="rematch">Restart</button>
+                  <button type="button" class="btn-arcade-secondary" data-action="exit-to-lobby">Back to Lobby</button>
+                </div>
+
+                <div class="ingame-end-actions" id="ingame-end-actions">
+                  <button type="button" class="btn-arcade-secondary" data-action="say-gg">Say GG!</button>
+                  <button type="button" class="btn-arcade-primary" data-action="rematch">Rematch &raquo;</button>
+                  <button type="button" class="btn-arcade-secondary" data-action="exit-to-lobby">Back to Lobby</button>
+                </div>
+              </div>
+            </div>
+            "##,
+            gw = GAME_WIDTH,
+            gh = GAME_HEIGHT,
+        ));
+
+        self.match_canvas = self
+            .doc
+            .get_element_by_id("match-arena-canvas")
+            .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok());
+        self.build_match_roster_dom();
+        self.update_match_roster_dom();
+    }
+
     fn build_match_roster_dom(&mut self) {
         self.roster_dom.clear();
         let (Some(ref game), Some(container)) =
-            (&self.active_match, self.doc.get_element_by_id("match-roster"))
+            (&self.active_match, self.doc.get_element_by_id("ingame-sidebar"))
         else {
             return;
         };
@@ -1098,11 +1977,15 @@ impl App {
 
         for p in &game.players {
             let card = self.doc.create_element("div").unwrap();
-            card.set_class_name("roster-card");
-            let _ = card.set_attribute(
-                "style",
-                &format!("background:{}; border-color:{};", p.suit.card_bg, p.suit.card_border),
+            card.set_class_name("classic-roster-card");
+            // Deep rich suit fill matching the original Java Applet screenshot (posion blue / 3DU4RDO crimson)
+            let dark_bg = format!(
+                "rgb({},{},{})",
+                ((p.suit.primary[0] as f32) * 0.62) as u8,
+                ((p.suit.primary[1] as f32) * 0.62) as u8,
+                ((p.suit.primary[2] as f32) * 0.62) as u8,
             );
+            let _ = card.set_attribute("style", &format!("background:{dark_bg};"));
 
             let make_meter = |key: &str| -> String {
                 let mut segs = String::new();
@@ -1117,10 +2000,10 @@ impl App {
             };
 
             card.set_inner_html(&format!(
-                r#"<div class="roster-name-bar">{name}</div>
-                   <div class="roster-card-inner">
-                     <canvas class="roster-avatar-canvas" width="58" height="78"></canvas>
-                     <div class="roster-meters">{b}{l}{h}</div>
+                r#"<div class="classic-name-bar">{name}</div>
+                   <div class="classic-card-inner">
+                     <canvas class="classic-face-canvas" width="58" height="78"></canvas>
+                     <div class="classic-meters">{b}{l}{h}</div>
                    </div>"#,
                 name = escape_html(&p.name),
                 b = make_meter("bomb"),
@@ -1129,7 +2012,7 @@ impl App {
             ));
 
             let av_canvas: HtmlCanvasElement = card
-                .query_selector(".roster-avatar-canvas")
+                .query_selector(".classic-face-canvas")
                 .unwrap()
                 .unwrap()
                 .dyn_into()
@@ -1191,788 +2074,6 @@ impl App {
                         let _ = seg.class_list().toggle_with_force("filled", lvl <= val);
                     }
                 }
-            }
-        }
-    }
-
-    fn sync_chat_dom(&self) {
-        let Some(ref room) = self.room else { return };
-        let mut html = String::new();
-        for m in &room.chat {
-            if m.is_system {
-                html.push_str(&format!(
-                    r#"<div class="chat-msg-row"><span class="chat-msg-text chat-msg-system">{}</span><span class="chat-msg-time">{}</span></div>"#,
-                    escape_html(&m.text),
-                    escape_html(&m.time)
-                ));
-            } else {
-                let auth = m.author.as_deref().unwrap_or("Player");
-                html.push_str(&format!(
-                    r#"<div class="chat-msg-row"><span class="chat-msg-text"><span class="chat-msg-author">{}:</span> {}</span><span class="chat-msg-time">{}</span></div>"#,
-                    escape_html(auth),
-                    escape_html(&m.text),
-                    escape_html(&m.time)
-                ));
-            }
-        }
-        for id in ["lobby-chat-messages", "match-chat-messages"] {
-            if let Some(el) = self.doc.get_element_by_id(id) {
-                el.set_inner_html(&html);
-                el.set_scroll_top(el.scroll_height());
-            }
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Full SPA Page Rendering
-    // -------------------------------------------------------------------------
-    fn update_title(&self) {
-        let title = match self.view {
-            View::Home => "Teslatron | home".to_string(),
-            View::Play => "Teslatron | play".to_string(),
-            View::Create => "Teslatron | create room".to_string(),
-            View::Lobby => match &self.room {
-                Some(r) => format!("Teslatron | {}", r.name),
-                None => "Teslatron | lobby".to_string(),
-            },
-            View::About => "Teslatron | about".to_string(),
-        };
-        self.doc.set_title(&title);
-    }
-
-    fn render_all(&mut self) {
-        self.demo_game = None;
-        self.demo_canvas = None;
-        self.update_title();
-
-        let sound_on = self.sound.enabled;
-        let play_active = matches!(self.view, View::Play | View::Create | View::Lobby);
-
-        self.root.set_inner_html(&format!(
-            r##"
-            <div class="site-shell">
-              <header class="site-header">
-                <a href="#home" class="brand-link" data-action="nav" data-val="home" aria-label="Teslatron Home">
-                  <img src="./assets/images/classic-logo.svg" alt="TESLATRON" class="brand-wordmark" style="height:36px;" />
-                </a>
-                <nav class="site-nav" aria-label="Main navigation">
-                  <button type="button" class="nav-btn {h_act}" data-action="nav" data-val="home">home</button>
-                  <button type="button" class="nav-btn {p_act}" data-action="nav" data-val="play">play</button>
-                  <button type="button" class="nav-btn {a_act}" data-action="nav" data-val="about">about</button>
-                </nav>
-                <div class="header-right">
-                  <button type="button" class="sfx-toggle-btn" data-action="toggle-sfx" title="Toggle Retro Sound Effects">
-                    {spk}
-                    <span>{sfx_lbl}</span>
-                  </button>
-                  <button type="button" class="account-btn" data-action="toggle-account-menu">
-                    <canvas class="account-avatar-mini" id="header-avatar-canvas" width="29" height="39"></canvas>
-                    <span>{pname}</span>
-                    <span class="account-caret">▼</span>
-                  </button>
-                  <div id="account-dropdown-slot"></div>
-                </div>
-              </header>
-              <main class="site-main" id="site-main"></main>
-              <footer class="site-footer">
-                <span>teslatron · 100% Rust + WebAssembly v2.0</span>
-                <span>/</span>
-                <button type="button" data-action="nav" data-val="about">about Ninja Games</button>
-                <span>/</span>
-                <button type="button" data-action="open-customizer">customize profile</button>
-              </footer>
-            </div>
-            <div id="modal-slot"></div>
-            <div id="match-slot"></div>
-            "##,
-            h_act = if self.view == View::Home { "active" } else { "" },
-            p_act = if play_active { "active" } else { "" },
-            a_act = if self.view == View::About { "active" } else { "" },
-            spk = speaker_icon_svg(sound_on),
-            sfx_lbl = if sound_on { "SFX" } else { "Muted" },
-            pname = escape_html(&self.profile.name),
-        ));
-
-        if let Some(av) = self
-            .doc
-            .get_element_by_id("header-avatar-canvas")
-            .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
-        {
-            self.atlas.render_face(&self.doc, &self.profile.face, &av, false);
-        }
-
-        self.render_account_dropdown();
-
-        if let Some(main) = self.doc.get_element_by_id("site-main") {
-            match self.view {
-                View::Home => self.render_home(&main),
-                View::Play => self.render_play(&main),
-                View::Create => self.render_create(&main),
-                View::Lobby => self.render_lobby(&main),
-                View::About => self.render_about(&main),
-            }
-        }
-
-        if self.customizer_draft.is_some() {
-            self.render_customizer_modal();
-        }
-    }
-
-    fn render_account_dropdown(&self) {
-        let Some(slot) = self.doc.get_element_by_id("account-dropdown-slot") else {
-            return;
-        };
-        if !self.account_menu_open {
-            slot.set_inner_html("");
-            return;
-        }
-        let wins = self.profile.stats.wins;
-        let rank = get_rank_title(wins);
-        slot.set_inner_html(&format!(
-            r##"
-            <div class="account-dropdown">
-              <div class="account-dropdown-header">
-                <div class="account-rank-label">Rank · {wins} win{s}</div>
-                <div class="account-rank-title">{rank}</div>
-              </div>
-              <button type="button" class="dropdown-item" data-action="open-customizer">Customize face &amp; suit</button>
-              <button type="button" class="dropdown-item" data-action="preset-start" data-val="0">Quick 4-player match</button>
-              <button type="button" class="dropdown-item" data-action="randomize-guest">Randomize guest identity</button>
-            </div>
-            "##,
-            wins = wins,
-            s = if wins == 1 { "" } else { "s" },
-            rank = escape_html(rank),
-        ));
-    }
-
-    fn render_home(&mut self, main: &Element) {
-        let wins = self.profile.stats.wins;
-        let kos = self.profile.stats.eliminations;
-        let rank = get_rank_title(wins);
-
-        main.set_inner_html(&format!(
-            r##"
-            <section class="card hero-card">
-              <div class="hero-left">
-                <img src="./assets/images/classic-logo.svg" alt="TESLATRON" class="hero-wordmark" />
-                <p class="hero-copy">
-                  Teslatron is a Bomberman-style multiplayer game where you plant bombs, dodge explosions,
-                  and outsmart your opponents on your quest to become the Teslatron God!
-                </p>
-                <button type="button" class="btn-action" data-action="nav" data-val="play">play now &raquo;</button>
-              </div>
-              <div class="hero-right hero-right-fade">
-                <img src="./assets/images/arena.svg" alt="Teslatron Arena" class="hero-img-fit" />
-              </div>
-            </section>
-
-            <div class="home-lower-grid">
-              <section class="card">
-                <div class="card-header"><h2>how to play</h2></div>
-                <div class="card-body how-to-play-grid">
-                  <div class="demo-preview-wrap">
-                    <canvas class="demo-preview-canvas" id="home-demo-canvas" width="429" height="363"></canvas>
-                    <button type="button" class="demo-pause-btn" id="demo-pause-btn" data-action="toggle-demo-pause">Pause</button>
-                  </div>
-                  <div class="controls-block">
-                    <div class="keys-row">
-                      <div class="key-group">
-                        <div class="arrow-pad">
-                          <span class="keycap">↑</span>
-                          <div class="arrow-row">
-                            <span class="keycap">←</span>
-                            <span class="keycap">↓</span>
-                            <span class="keycap">→</span>
-                          </div>
-                        </div>
-                        <span class="key-caption">move</span>
-                      </div>
-                      <div class="key-group">
-                        <span class="keycap keycap-space">Space</span>
-                        <span class="key-caption">plant bomb</span>
-                      </div>
-                    </div>
-                    <div class="powerups-row">
-                      <div class="powerup-item">
-                        <canvas class="powerup-icon-canvas" data-pu="bomb" width="33" height="32"></canvas>
-                        <span class="powerup-label">extra<br/>bomb</span>
-                      </div>
-                      <div class="powerup-item">
-                        <canvas class="powerup-icon-canvas" data-pu="lightning" width="33" height="32"></canvas>
-                        <span class="powerup-label">longer<br/>blasts</span>
-                      </div>
-                      <div class="powerup-item">
-                        <canvas class="powerup-icon-canvas" data-pu="boot" width="33" height="32"></canvas>
-                        <span class="powerup-label">speed<br/>boost</span>
-                      </div>
-                      <div class="powerup-item">
-                        <canvas class="powerup-icon-canvas" data-pu="heart" width="33" height="32"></canvas>
-                        <span class="powerup-label">extra<br/>life</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              <section class="card">
-                <div class="card-header"><h2>Quick arenas</h2></div>
-                <div class="card-body">
-                  <div class="stats-strip">
-                    <span>Rank: <strong>{rank}</strong></span>
-                    <span>{wins}W · {kos} KOs</span>
-                  </div>
-                  <div class="quick-list">
-                    <div class="quick-row">
-                      <span class="quick-meta">Standard · 4 players · Classic bots</span>
-                      <button type="button" class="quick-action" data-action="preset-start" data-val="0">Jump into Classic 4-Player &raquo;</button>
-                    </div>
-                    <div class="quick-row">
-                      <span class="quick-meta">Hearts · 5 players · Smart bots</span>
-                      <button type="button" class="quick-action" data-action="preset-start" data-val="1">5-Player Hearts Chaos &raquo;</button>
-                    </div>
-                    <div class="quick-row">
-                      <span class="quick-meta">Standard · 2 humans (Arrows + WASD) + 2 bots</span>
-                      <button type="button" class="quick-action" data-action="preset-start" data-val="4">Local 2-Player Couch Match &raquo;</button>
-                    </div>
-                    <div class="quick-row">
-                      <span class="quick-meta">35,937 face combos &amp; custom RGB suit color</span>
-                      <button type="button" class="quick-action" data-action="open-customizer">Customize your face &amp; suit &raquo;</button>
-                    </div>
-                  </div>
-                </div>
-              </section>
-            </div>
-            "##,
-            rank = escape_html(rank),
-            wins = wins,
-            kos = kos,
-        ));
-
-        if let Ok(nodes) = main.query_selector_all(".powerup-icon-canvas") {
-            for i in 0..nodes.length() {
-                if let Some(c) = nodes.item(i).and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok()) {
-                    let kind = match c.get_attribute("data-pu").unwrap_or_default().as_str() {
-                        "bomb" => PowerUpType::Bomb,
-                        "boot" => PowerUpType::Boot,
-                        "heart" => PowerUpType::Heart,
-                        _ => PowerUpType::Lightning,
-                    };
-                    draw_canvas_fit(&c, self.atlas.powerup_sprite(kind, 0));
-                }
-            }
-        }
-
-        self.demo_paused = false;
-        self.demo_canvas = self
-            .doc
-            .get_element_by_id("home-demo-canvas")
-            .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok());
-        self.demo_game = Some(Game::new_demo());
-    }
-
-    fn render_play(&self, main: &Element) {
-        let mut rows = String::new();
-        for (idx, p) in INSTANT_PRESETS.iter().enumerate() {
-            rows.push_str(&format!(
-                r##"<tr>
-                  <td><span class="status-dot"></span><strong>{title}</strong></td>
-                  <td>{map}</td>
-                  <td>{n}/{n}</td>
-                  <td>{diff}</td>
-                  <td style="text-align:right;">
-                    <button type="button" class="btn-secondary" data-action="preset-lobby" data-val="{idx}">lobby</button>
-                    <button type="button" class="btn-secondary" style="color:var(--color-action); border-color:var(--color-action);" data-action="preset-start" data-val="{idx}">play &raquo;</button>
-                  </td>
-                </tr>"##,
-                title = escape_html(p.title),
-                map = escape_html(p.map_id.name()),
-                n = p.max_players,
-                diff = p.difficulty.label(),
-                idx = idx,
-            ));
-        }
-
-        main.set_inner_html(&format!(
-            r##"
-            <section class="card play-banner">
-              <div class="play-banner-left">
-                <h1>start a game</h1>
-                <p>Pick one of the four classic maps, then add computer players or a local friend in the lobby.</p>
-                <button type="button" class="btn-action" data-action="nav" data-val="create">create room &raquo;</button>
-              </div>
-              <div class="hero-right">{banner}</div>
-            </section>
-            <section class="card">
-              <div class="card-header">
-                <h2>instant arenas</h2>
-                <span class="lobby-subtitle">{cnt} ready rooms · 4 classic maps · Rust WASM engine</span>
-              </div>
-              <div class="card-body" style="padding: 4px 8px;">
-                <table class="preset-rooms-table">
-                  <thead><tr><th>Room</th><th>Map</th><th>Seats</th><th>AI</th><th></th></tr></thead>
-                  <tbody>{rows}</tbody>
-                </table>
-              </div>
-            </section>
-            "##,
-            banner = PLAY_BANNER_SVG,
-            cnt = INSTANT_PRESETS.len(),
-            rows = rows,
-        ));
-    }
-
-    fn render_create(&self, main: &Element) {
-        let mut counts = String::new();
-        for n in 2..=5 {
-            counts.push_str(&format!(
-                r#"<button type="button" class="count-btn {sel}" data-action="set-max-players" data-val="{n}">{n}</button>"#,
-                sel = if self.create_form.max_players == n { "selected" } else { "" },
-                n = n,
-            ));
-        }
-
-        let mut map_tiles = String::new();
-        for m in MapId::ALL {
-            map_tiles.push_str(&format!(
-                r#"<button type="button" class="map-tile-btn {sel}" data-action="set-map" data-val="{slug}">
-                  <canvas class="map-preview-canvas" data-preview-map="{slug}" width="195" height="165"></canvas>
-                  <span class="map-tile-name">{name}</span>
-                </button>"#,
-                sel = if self.create_form.map_id == m { "selected" } else { "" },
-                slug = m.slug(),
-                name = escape_html(m.name()),
-            ));
-        }
-
-        main.set_inner_html(&format!(
-            r##"
-            <section class="card create-room-panel">
-              <div class="create-room-top">
-                <h1>create room</h1>
-                <button type="button" class="text-link-btn" data-action="nav" data-val="play-list">&larr; back to arenas</button>
-              </div>
-              <div class="create-room-grid">
-                <div>
-                  <div class="form-field">
-                    <label class="form-label" for="room-name-input">room name (optional)</label>
-                    <input type="text" id="room-name-input" class="text-input" maxlength="32"
-                      placeholder="{pname}'s room" value="{rname}" />
-                  </div>
-                  <div class="form-field">
-                    <span class="form-label">max players</span>
-                    <div class="player-count-row">{counts}</div>
-                  </div>
-                  <div class="form-field">
-                    <span class="form-label">bot difficulty</span>
-                    <div class="radio-stack">
-                      <label class="radio-option">
-                        <input type="radio" name="bot-diff" value="classic" {c_chk} />
-                        <div><span class="radio-title">classic</span><span class="radio-desc">Balanced Ninja Games arcade pace for casual matches.</span></div>
-                      </label>
-                      <label class="radio-option">
-                        <input type="radio" name="bot-diff" value="smart" {s_chk} />
-                        <div><span class="radio-title">smart</span><span class="radio-desc">Hunts power-ups, dodges chains, and plays tactically.</span></div>
-                      </label>
-                      <label class="radio-option">
-                        <input type="radio" name="bot-diff" value="ruthless" {r_chk} />
-                        <div><span class="radio-title">ruthless</span><span class="radio-desc">Fast reflexes and aggressive corner trapping.</span></div>
-                      </label>
-                    </div>
-                  </div>
-                  <div class="form-field">
-                    <label class="radio-option">
-                      <input type="checkbox" id="sudden-death-chk" {sd_chk} />
-                      <div><span class="radio-title">sudden death (final 30s)</span><span class="radio-desc">Indestructible walls spiral inward when 0:30 remains.</span></div>
-                    </label>
-                  </div>
-                  <button type="button" class="btn-action btn-action-full" data-action="confirm-create-room">create room</button>
-                </div>
-                <div>
-                  <span class="form-label">choose a map</span>
-                  <div class="map-picker-grid">{map_tiles}</div>
-                  <p class="map-desc-caption">{desc}</p>
-                </div>
-              </div>
-            </section>
-            "##,
-            pname = escape_html(&self.profile.name),
-            rname = escape_html(&self.create_form.room_name),
-            counts = counts,
-            c_chk = if self.create_form.difficulty == Difficulty::Classic { "checked" } else { "" },
-            s_chk = if self.create_form.difficulty == Difficulty::Smart { "checked" } else { "" },
-            r_chk = if self.create_form.difficulty == Difficulty::Ruthless { "checked" } else { "" },
-            sd_chk = if self.create_form.sudden_death { "checked" } else { "" },
-            map_tiles = map_tiles,
-            desc = escape_html(self.create_form.map_id.description()),
-        ));
-
-        if let Ok(nodes) = main.query_selector_all("[data-preview-map]") {
-            for i in 0..nodes.length() {
-                if let Some(c) = nodes.item(i).and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok()) {
-                    let slug = c.get_attribute("data-preview-map").unwrap_or_default();
-                    render_map_preview(&c, MapId::from_slug(&slug), &self.atlas);
-                }
-            }
-        }
-    }
-
-    fn render_lobby(&mut self, main: &Element) {
-        if self.room.is_none() {
-            let name = format!("{}'s room", self.profile.name);
-            self.create_room(
-                &name,
-                self.create_form.map_id,
-                self.create_form.max_players,
-                self.create_form.difficulty,
-                self.create_form.sudden_death,
-                false,
-                0,
-            );
-        }
-        let room = self.room.as_ref().unwrap();
-        let has_open = room.seats.len() < room.max_players;
-        let has_p2 = room.seats.iter().any(|s| s.local_player_index == Some(1));
-        let can_start = room.seats.len() >= 2;
-
-        let mut seats_html = String::new();
-        for i in 0..room.max_players {
-            if let Some(seat) = room.seats.get(i) {
-                let role = if seat.is_host {
-                    r#"<span class="seat-role">you · host</span>"#.to_string()
-                } else {
-                    format!(
-                        r#"<button type="button" class="text-link-btn" style="font-size:11.5px;" data-action="lobby-remove-seat" data-val="{}">remove</button>"#,
-                        seat.id
-                    )
-                };
-                let p2_tag = if seat.local_player_index == Some(1) {
-                    r#" <span class="seat-role">(WASD)</span>"#
-                } else {
-                    ""
-                };
-                seats_html.push_str(&format!(
-                    r#"<div class="seat-card">
-                      <div class="seat-avatar-frame">
-                        <canvas class="seat-avatar-canvas" data-seat-idx="{i}" width="58" height="78"></canvas>
-                        <span class="seat-color-dot" style="background:{col};" title="{lbl} suit"></span>
-                      </div>
-                      <div class="seat-name">{num} {name}{p2_tag}</div>
-                      {role}
-                    </div>"#,
-                    i = i,
-                    col = seat.suit.hex,
-                    lbl = escape_html(&seat.suit.label),
-                    num = i + 1,
-                    name = escape_html(&seat.name),
-                    p2_tag = p2_tag,
-                    role = role,
-                ));
-            } else {
-                seats_html.push_str(&format!(
-                    r#"<div class="seat-card">
-                      <div class="seat-avatar-frame">
-                        <canvas class="seat-avatar-canvas" data-open-seat="true" width="58" height="78"></canvas>
-                      </div>
-                      <div class="seat-name" style="font-weight:400; color:#49473f;">{} open seat</div>
-                    </div>"#,
-                    i + 1
-                ));
-            }
-        }
-
-        let helper_html = if has_open {
-            format!(
-                r#"<div class="lobby-helper-row">
-                  {hint}
-                  <div class="lobby-action-links">
-                    <button type="button" class="text-link-btn" data-action="lobby-add-bot">add bot</button>
-                    <button type="button" class="text-link-btn" data-action="lobby-fill-bots">fill seats with bots</button>
-                    {p2_btn}
-                  </div>
-                </div>"#,
-                hint = if !can_start {
-                    r#"<span style="font-size:12.5px;">Add a bot or a local friend to start.</span>"#
-                } else {
-                    ""
-                },
-                p2_btn = if !has_p2 {
-                    r#"<button type="button" class="text-link-btn" data-action="lobby-add-p2">add local player 2 (WASD)</button>"#
-                } else {
-                    ""
-                },
-            )
-        } else {
-            r#"<div style="border-top:1px solid #ded7c6; margin-bottom:16px;"></div>"#.to_string()
-        };
-
-        let mut map_opts = String::new();
-        for m in MapId::ALL {
-            map_opts.push_str(&format!(
-                r#"<option value="{}" {}>{}</option>"#,
-                m.slug(),
-                if m == room.map_id { "selected" } else { "" },
-                escape_html(m.name())
-            ));
-        }
-
-        let chat_body = if self.chat_collapsed {
-            String::new()
-        } else {
-            r#"<div class="chat-messages" id="lobby-chat-messages"></div>
-               <form class="chat-form" id="lobby-chat-form">
-                 <input type="text" class="text-input" id="lobby-chat-input" placeholder="type a message..." maxlength="160" autocomplete="off" />
-                 <button type="submit" class="chat-send-btn" title="Send">➤</button>
-               </form>"#
-                .to_string()
-        };
-
-        main.set_inner_html(&format!(
-            r##"
-            <section class="card">
-              <div class="card-header">
-                <div class="lobby-header-left">
-                  <h2>{rname}</h2>
-                  <span class="lobby-subtitle">{mname} · {diff} AI</span>
-                </div>
-                <button type="button" class="text-link-btn" data-action="lobby-leave">&rarr; leave</button>
-              </div>
-              <div class="card-body">
-                <div class="lobby-seats-row">{seats}</div>
-                {helper}
-                <div class="lobby-start-row">
-                  <button type="button" class="btn-action" data-action="start-match" {dis}>start match &raquo;</button>
-                  <div class="lobby-inline-controls">
-                    <label>Map: <select class="inline-select" id="lobby-map-select">{map_opts}</select></label>
-                    <label>AI:
-                      <select class="inline-select" id="lobby-diff-select">
-                        <option value="classic" {dc}>Classic</option>
-                        <option value="smart" {ds}>Smart</option>
-                        <option value="ruthless" {dr}>Ruthless</option>
-                      </select>
-                    </label>
-                  </div>
-                </div>
-              </div>
-              <div class="chat-section">
-                <div class="chat-header-bar" data-action="lobby-toggle-chat">
-                  <span>chat</span>
-                  <span>{ch_sign}</span>
-                </div>
-                {chat_body}
-              </div>
-            </section>
-            "##,
-            rname = escape_html(&room.name),
-            mname = escape_html(room.map_id.name()),
-            diff = room.difficulty.as_str(),
-            seats = seats_html,
-            helper = helper_html,
-            dis = if can_start { "" } else { "disabled" },
-            map_opts = map_opts,
-            dc = if room.difficulty == Difficulty::Classic { "selected" } else { "" },
-            ds = if room.difficulty == Difficulty::Smart { "selected" } else { "" },
-            dr = if room.difficulty == Difficulty::Ruthless { "selected" } else { "" },
-            ch_sign = if self.chat_collapsed { "+" } else { "−" },
-            chat_body = chat_body,
-        ));
-
-        if let Ok(nodes) = main.query_selector_all("[data-seat-idx]") {
-            for i in 0..nodes.length() {
-                if let Some(c) = nodes.item(i).and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok()) {
-                    if let Ok(idx) = c.get_attribute("data-seat-idx").unwrap_or_default().parse::<usize>() {
-                        if let Some(seat) = room.seats.get(idx) {
-                            self.atlas.render_face(&self.doc, &seat.face, &c, false);
-                        }
-                    }
-                }
-            }
-        }
-        if let Ok(nodes) = main.query_selector_all("[data-open-seat]") {
-            for i in 0..nodes.length() {
-                if let Some(c) = nodes.item(i).and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok()) {
-                    draw_canvas_fit(&c, &self.atlas.open_seat_avatar);
-                }
-            }
-        }
-        self.sync_chat_dom();
-    }
-
-    fn render_about(&self, main: &Element) {
-        main.set_inner_html(
-            r##"
-            <section class="card">
-              <div class="about-content">
-                <p>
-                  Teslatron is a game with a rich history. Originally developed by Ninja Games, a small game studio
-                  founded in Gothenburg, Sweden, in 1999, the game was created by Maciek Drejak, with design and
-                  graphics by Jesper “Duffe” Skoog.
-                </p>
-                <p>
-                  The first public beta was released in December 2000, during the golden age of Java-based browser games.
-                  Throughout the early 2000s, Teslatron grew in popularity on Swedish gaming portals such as Aftonbladet,
-                  Spelarkaden, and Blip.se, attracting players worldwide competing for the title of <strong>Teslatron God</strong>.
-                </p>
-                <p>
-                  Like many browser games from that era, Teslatron faded away as browsers stopped supporting Java applets.
-                </p>
-                <h2>100% Rust + WebAssembly Restoration</h2>
-                <p>
-                  This open preservation build is engineered completely in <strong>Rust</strong> compiled to
-                  <strong>WebAssembly</strong> (<code>wasm32-unknown-unknown</code> + <code>wasm-bindgen</code> +
-                  <code>web-sys</code>) with the classic sprites, 3-part mix-and-match face customizer (35,937
-                  combinations), custom RGB robot suit recoloring, all four classic Ninja Games maps
-                  (<strong>Standard</strong>, <strong>One Passage</strong>, <strong>Walls</strong>, and
-                  <strong>Hearts</strong>), tactical BFS bots, local 2-player support, and synthesized retro Web Audio SFX.
-                </p>
-                <div style="margin-top:4px;">
-                  <button type="button" class="btn-action" data-action="nav" data-val="play">play now &raquo;</button>
-                </div>
-                <div class="about-gallery">
-                  <img src="./assets/images/ninja-games.gif" alt="Ninja Games original logo" />
-                  <img src="./assets/images/teslatron-original.png" alt="Original Teslatron title card" />
-                </div>
-              </div>
-            </section>
-            "##,
-        );
-    }
-
-    // -------------------------------------------------------------------------
-    // 3-Part Ninja Games Face Mixer + Custom RGB Suit Color Modal
-    // -------------------------------------------------------------------------
-    fn render_customizer_modal(&mut self) {
-        let Some(slot) = self.doc.get_element_by_id("modal-slot") else {
-            return;
-        };
-        let Some(ref draft) = self.customizer_draft else {
-            slot.set_inner_html("");
-            return;
-        };
-
-        let suit_swatches: String = SUIT_PRESETS
-            .iter()
-            .map(|(lbl, hex)| {
-                format!(
-                    r#"<button type="button" class="swatch-btn {sel}" style="background:{hex};" title="{lbl}" data-action="cust-suit" data-val="{hex}"></button>"#,
-                    sel = if draft.suit_hex.eq_ignore_ascii_case(hex) { "selected" } else { "" },
-                )
-            })
-            .collect();
-
-        slot.set_inner_html(&format!(
-            r##"
-            <div class="modal-backdrop" id="customizer-backdrop" data-action="backdrop-close-customizer">
-              <div class="modal-card" role="dialog" aria-label="Customize Profile">
-                <div class="card-header">
-                  <h2>customize face &amp; robot suit</h2>
-                  <button type="button" class="text-link-btn" data-action="close-customizer">✕ close</button>
-                </div>
-                <div class="card-body">
-                  <div class="customizer-grid">
-                    <div class="customizer-preview-col">
-                      <canvas class="customizer-avatar-big" id="cust-avatar-canvas" width="116" height="156"></canvas>
-                      <div class="customizer-robot-strip">
-                        <canvas id="cust-robot-down" width="62" height="92" style="width:46px; height:69px;"></canvas>
-                        <canvas id="cust-robot-win" width="64" height="92" style="width:48px; height:69px;"></canvas>
-                      </div>
-                      <button type="button" class="btn-secondary" data-action="cust-random-all" style="width:100%;">randomize all</button>
-                    </div>
-
-                    <div>
-                      <div class="form-field" style="margin-bottom:14px;">
-                        <label class="form-label" for="cust-name-input">display name</label>
-                        <input type="text" id="cust-name-input" class="text-input" maxlength="20" value="{name}" />
-                      </div>
-
-                      <div class="form-field" style="margin-bottom:16px;">
-                        <span class="form-label">robot suit color (presets or custom)</span>
-                        <div class="swatch-row" style="align-items:center;">
-                          {suits}
-                          <label class="custom-color-wrap" title="Pick any custom RGB suit color">
-                            <input type="color" id="cust-color-picker" class="custom-color-input" value="{suit_hex}" />
-                            <span>custom</span>
-                          </label>
-                        </div>
-                      </div>
-
-                      <div class="form-field" style="margin-bottom:14px;">
-                        <span class="form-label">mix &amp; match face parts (33 × 33 × 33)</span>
-                        <div class="face-stepper-row">
-                          <span class="face-stepper-label">Hair / Hat</span>
-                          <button type="button" class="face-stepper-btn" data-action="cust-part" data-val="top:-1">&lsaquo;</button>
-                          <span class="face-stepper-val">{top_n} / {fc}</span>
-                          <button type="button" class="face-stepper-btn" data-action="cust-part" data-val="top:+1">&rsaquo;</button>
-                        </div>
-                        <div class="face-stepper-row">
-                          <span class="face-stepper-label">Eyes / Shades</span>
-                          <button type="button" class="face-stepper-btn" data-action="cust-part" data-val="mid:-1">&lsaquo;</button>
-                          <span class="face-stepper-val">{mid_n} / {fc}</span>
-                          <button type="button" class="face-stepper-btn" data-action="cust-part" data-val="mid:+1">&rsaquo;</button>
-                        </div>
-                        <div class="face-stepper-row">
-                          <span class="face-stepper-label">Mouth / Shirt</span>
-                          <button type="button" class="face-stepper-btn" data-action="cust-part" data-val="bot:-1">&lsaquo;</button>
-                          <span class="face-stepper-val">{bot_n} / {fc}</span>
-                          <button type="button" class="face-stepper-btn" data-action="cust-part" data-val="bot:+1">&rsaquo;</button>
-                        </div>
-                        <div style="display:flex; gap:8px; margin-top:10px;">
-                          <button type="button" class="btn-secondary" data-action="cust-match-face">match full face</button>
-                          <button type="button" class="btn-secondary" data-action="cust-random-face">shuffle face parts</button>
-                        </div>
-                      </div>
-
-                      <div style="display:flex; gap:10px; justify-content:flex-end; padding-top:6px; border-top:1px solid #e6dfd0;">
-                        <button type="button" class="btn-secondary" data-action="close-customizer">cancel</button>
-                        <button type="button" class="btn-action" data-action="cust-save" style="padding:8px 20px;">save profile</button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            "##,
-            name = escape_html(&draft.name),
-            suits = suit_swatches,
-            suit_hex = escape_html(&draft.suit_hex),
-            top_n = (draft.face.top % FACE_COUNT) + 1,
-            mid_n = (draft.face.mid % FACE_COUNT) + 1,
-            bot_n = (draft.face.bot % FACE_COUNT) + 1,
-            fc = FACE_COUNT,
-        ));
-
-        self.paint_customizer_previews();
-    }
-
-    fn paint_customizer_previews(&mut self) {
-        let Some(ref draft) = self.customizer_draft else {
-            return;
-        };
-        let face = draft.face;
-        let suit = SuitColor::from_hex(&draft.suit_hex, "Custom");
-        self.atlas.ensure_robot_set(&self.doc, &suit);
-
-        if let Some(av) = self
-            .doc
-            .get_element_by_id("cust-avatar-canvas")
-            .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
-        {
-            self.atlas.render_face(&self.doc, &face, &av, false);
-        }
-        if let Some(set) = self.atlas.get_robot_set(suit.primary) {
-            if let Some(rb) = self
-                .doc
-                .get_element_by_id("cust-robot-down")
-                .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
-            {
-                draw_canvas_fit(&rb, set.walk_frame(Direction::Down, 2));
-            }
-            if let Some(rw) = self
-                .doc
-                .get_element_by_id("cust-robot-win")
-                .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
-            {
-                draw_canvas_fit(&rw, &set.victory[1]);
             }
         }
     }

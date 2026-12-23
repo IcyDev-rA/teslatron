@@ -17,6 +17,17 @@ pub fn render_game(canvas: &HtmlCanvasElement, game: &Game, atlas: &SpriteAtlas)
     let h = canvas.height() as f64;
     let ts = w / (GRID_W as f64);
 
+    // Subtle impact screen-shake on big lightning blasts (keeps HUD steady outside save/restore)
+    ctx.save();
+    if game.shake_timer > 0.0 && !game.paused && !game.is_preview_demo {
+        let amp = game.shake_intensity * (game.shake_timer / 0.16).min(1.0);
+        let ox = ((game.elapsed * 97.0).sin() * amp).round();
+        let oy = ((game.elapsed * 131.0).cos() * amp).round();
+        ctx.set_fill_style_str("#000000");
+        ctx.fill_rect(0.0, 0.0, w, h);
+        let _ = ctx.translate(ox, oy);
+    }
+
     // 1. Authentic 13x11 tile layer (sand, sand-under-wall 3D shadow, sand-under-block 3D shadow, walls, blocks)
     for y in 0..GRID_H {
         for x in 0..GRID_W {
@@ -107,6 +118,9 @@ pub fn render_game(canvas: &HtmlCanvasElement, game: &Game, atlas: &SpriteAtlas)
         ctx.restore();
     }
 
+    // End world shake transform before drawing steady HUD overlays
+    ctx.restore();
+
     if game.is_preview_demo {
         return;
     }
@@ -117,16 +131,33 @@ pub fn render_game(canvas: &HtmlCanvasElement, game: &Game, atlas: &SpriteAtlas)
         draw_nameplates(&ctx, game, ts, w, h, alpha);
     }
 
+    // 10b. Comic speech bubbles above talking robots (homage to original Java applet!)
+    draw_speech_bubbles(&ctx, game, ts, w);
+
+    // 10c. Subtle fading in-arena chat/elimination feed (bottom-left)
+    draw_arena_feed(&ctx, game, ts, h);
+
+    // 10d. Authentic bottom-center chat prompt matching original Java Applet screenshot
+    if !game.chat_typing && !game.paused {
+        draw_chat_hint(&ctx, w, h, ts);
+    }
+
     // 11. Top-left glossy 3D floating red hearts
     if let Some(p1) = game.primary_human() {
         draw_hud_hearts(&ctx, p1.lives, ts, atlas);
     }
 
-    // 12. Top-right bold outlined 4:00 countdown timer
+    // 12. Top-right bold outlined countdown timer
     draw_hud_timer(&ctx, game.time_remaining, game.sudden_death_active, w, ts);
 
-    // 13. Center overlays (3..2..1..GO! and Victory banner)
-    if game.phase == GamePhase::Countdown {
+    // 13. Center overlays (PAUSED, 3..2..1..GO!, and Victory banner)
+    if game.paused {
+        ctx.save();
+        ctx.set_fill_style_str("rgba(10, 14, 18, 0.45)");
+        ctx.fill_rect(0.0, 0.0, w, h);
+        ctx.restore();
+        draw_center_banner(&ctx, "PAUSED", Some("Press P or ESC to resume"), w, h, ts, false);
+    } else if game.phase == GamePhase::Countdown {
         let num = (game.countdown_timer.ceil() as i32).max(1);
         draw_center_banner(&ctx, &num.to_string(), Some("get ready!"), w, h, ts, true);
     } else if game.go_timer > 0.0 {
@@ -486,6 +517,103 @@ fn draw_center_banner(
         let _ = ctx.fill_text(sub, w / 2.0, h / 2.0 + ts * 0.52);
     }
 
+    ctx.restore();
+}
+
+fn draw_speech_bubbles(ctx: &CanvasRenderingContext2d, game: &Game, ts: f64, canvas_w: f64) {
+    ctx.save();
+    ctx.set_font(&format!("bold {}px Verdana, Arial, sans-serif", (ts * 0.23).round() as i32));
+    ctx.set_text_align("center");
+    ctx.set_text_baseline("middle");
+
+    for p in &game.players {
+        let Some(ref text) = p.speech_text else {
+            continue;
+        };
+        let alpha = (p.speech_timer / 0.5).min(1.0);
+        ctx.set_global_alpha(alpha);
+
+        let text_w = ctx.measure_text(text).map(|m| m.width()).unwrap_or(40.0);
+        let box_w = (text_w + 18.0).max(38.0);
+        let box_h = (ts * 0.44).round();
+        let rx = (p.x + 0.5) * ts;
+        let ry = if p.y < 1.3 {
+            (p.y + 1.36) * ts
+        } else {
+            (p.y - 0.55) * ts
+        };
+        let cx = rx.clamp(box_w / 2.0 + 6.0, canvas_w - box_w / 2.0 - 6.0);
+
+        ctx.set_fill_style_str("#ffffff");
+        ctx.set_stroke_style_str("#111111");
+        ctx.set_line_width(2.0);
+        round_rect(ctx, cx - box_w / 2.0, ry - box_h / 2.0, box_w, box_h, 6.0);
+        ctx.fill();
+        ctx.stroke();
+
+        // Little pointer tail toward the robot
+        let tail_x = rx.clamp(cx - box_w / 2.0 + 10.0, cx + box_w / 2.0 - 10.0);
+        ctx.begin_path();
+        if p.y < 1.3 {
+            ctx.move_to(tail_x - 4.0, ry - box_h / 2.0 + 1.0);
+            ctx.line_to(tail_x, ry - box_h / 2.0 - 6.0);
+            ctx.line_to(tail_x + 4.0, ry - box_h / 2.0 + 1.0);
+        } else {
+            ctx.move_to(tail_x - 4.0, ry + box_h / 2.0 - 1.0);
+            ctx.line_to(tail_x, ry + box_h / 2.0 + 6.0);
+            ctx.line_to(tail_x + 4.0, ry + box_h / 2.0 - 1.0);
+        }
+        ctx.close_path();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.set_fill_style_str("#000000");
+        let _ = ctx.fill_text(text, cx, ry + 0.5);
+    }
+    ctx.restore();
+}
+
+fn draw_arena_feed(ctx: &CanvasRenderingContext2d, game: &Game, ts: f64, canvas_h: f64) {
+    if game.arena_feed.is_empty() {
+        return;
+    }
+    ctx.save();
+    let font_px = (ts * 0.22).round() as i32;
+    ctx.set_font(&format!("bold {font_px}px Verdana, Arial, sans-serif"));
+    ctx.set_text_align("left");
+    ctx.set_text_baseline("bottom");
+    ctx.set_line_join("round");
+    ctx.set_line_width(3.0);
+
+    let line_h = (ts * 0.30).round();
+    let base_y = canvas_h - (ts * 0.56);
+    let total = game.arena_feed.len();
+    for (idx, (msg, timer)) in game.arena_feed.iter().enumerate() {
+        let alpha = (*timer / 0.9).min(1.0);
+        ctx.set_global_alpha(alpha);
+        let y = base_y - ((total - 1 - idx) as f64) * line_h;
+        ctx.set_stroke_style_str("#000000");
+        let _ = ctx.stroke_text(msg, 10.0, y);
+        ctx.set_fill_style_str("#fff7c2");
+        let _ = ctx.fill_text(msg, 10.0, y);
+    }
+    ctx.restore();
+}
+
+fn draw_chat_hint(ctx: &CanvasRenderingContext2d, canvas_w: f64, canvas_h: f64, ts: f64) {
+    let text = "Type on your keyboard and press ENTER to chat";
+    ctx.save();
+    let font_px = (ts * 0.22).round() as i32;
+    ctx.set_font(&format!("bold {font_px}px Verdana, Arial, sans-serif"));
+    ctx.set_text_align("center");
+    ctx.set_text_baseline("bottom");
+    ctx.set_line_join("round");
+    ctx.set_line_width(3.5);
+    ctx.set_stroke_style_str("#000000");
+    let y = canvas_h - 8.0;
+    let _ = ctx.stroke_text(text, canvas_w / 2.0, y);
+    ctx.set_fill_style_str("#ffffff");
+    let _ = ctx.fill_text(text, canvas_w / 2.0, y);
     ctx.restore();
 }
 

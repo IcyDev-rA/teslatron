@@ -252,22 +252,55 @@ pub const GUEST_ANIMALS: [&str; 16] = [
     "Moose", "Panda", "Raven", "Ferret", "Walrus", "Wolf", "Beetle", "Cobra",
 ];
 
-pub fn get_rank_title(wins: u32) -> &'static str {
-    const RANKS: [(u32, &str); 8] = [
-        (0, "Rookie Spark"),
-        (1, "Circuit Cadet"),
-        (3, "Volt Runner"),
-        (6, "Arc Strategist"),
-        (10, "Lightning Ace"),
-        (18, "High Voltage"),
-        (30, "Teslatron Master"),
-        (50, "Teslatron God"),
-    ];
-    let mut title = RANKS[0].1;
-    for &(min_wins, label) in &RANKS {
-        if wins >= min_wins {
-            title = label;
+pub struct RankTier {
+    pub min_rating: i32,
+    pub title: &'static str,
+    pub color: &'static str,
+}
+
+/// 8-tier Arena Rating ladder culminating in the verified original #1 title: "Tesla God"
+pub const RANK_TIERS: [RankTier; 8] = [
+    RankTier { min_rating: 0, title: "Rookie Spark", color: "#6a7b78" },
+    RankTier { min_rating: 1050, title: "Circuit Cadet", color: "#2d8a4e" },
+    RankTier { min_rating: 1180, title: "Volt Runner", color: "#1c7ed6" },
+    RankTier { min_rating: 1350, title: "Arc Strategist", color: "#6741d9" },
+    RankTier { min_rating: 1550, title: "Lightning Ace", color: "#d9480f" },
+    RankTier { min_rating: 1780, title: "High Voltage", color: "#c92a2a" },
+    RankTier { min_rating: 2000, title: "Teslatron Master", color: "#b8860b" },
+    RankTier { min_rating: 2250, title: "Tesla God", color: "#e6a100" },
+];
+
+pub fn get_rank_tier(rating: i32) -> &'static RankTier {
+    let mut cur = &RANK_TIERS[0];
+    for tier in &RANK_TIERS {
+        if rating >= tier.min_rating {
+            cur = tier;
         }
     }
-    title
+    cur
 }
+
+pub fn next_rank_tier(rating: i32) -> Option<&'static RankTier> {
+    RANK_TIERS.iter().find(|t| t.min_rating > rating)
+}
+
+pub struct LegendEntry {
+    pub name: &'static str,
+    pub rating: i32,
+    pub wins: u32,
+    pub kos: u32,
+    pub suit_hex: &'static str,
+    pub face: (u8, u8, u8),
+}
+
+/// Classic GlobalFun / Ninja Games veteran legends remembered by the community
+pub const CLASSIC_LEGENDS: [LegendEntry; 7] = [
+    LegendEntry { name: "Domina", rating: 2410, wins: 142, kos: 418, suit_hex: "#e81bb0", face: (13, 13, 13) },
+    LegendEntry { name: "Chuska", rating: 2290, wins: 118, kos: 356, suit_hex: "#1c3fe6", face: (5, 5, 16) },
+    LegendEntry { name: "Royce Da", rating: 2085, wins: 94, kos: 289, suit_hex: "#df1b1b", face: (9, 10, 18) },
+    LegendEntry { name: "CraZy4BombZ", rating: 1840, wins: 76, kos: 244, suit_hex: "#f07418", face: (17, 17, 17) },
+    LegendEntry { name: "Di Di", rating: 1610, wins: 54, kos: 171, suit_hex: "#1ea338", face: (3, 3, 3) },
+    LegendEntry { name: "posion", rating: 1380, wins: 31, kos: 98, suit_hex: "#1c3fe6", face: (0, 0, 0) },
+    LegendEntry { name: "3DU4RDO", rating: 1120, wins: 14, kos: 47, suit_hex: "#df1b1b", face: (4, 1, 7) },
+];
+

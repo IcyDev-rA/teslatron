@@ -222,4 +222,39 @@ impl SoundEngine {
         let _ = osc.start_with_when(now);
         let _ = osc.stop_with_when(now + 0.05);
     }
+
+    pub fn play_chat_pop(&mut self) {
+        let vol = self.volume;
+        let Some(ctx) = self.ensure_ctx() else { return };
+        let now = ctx.current_time();
+        let (Ok(osc), Ok(gain)) = (ctx.create_oscillator(), ctx.create_gain()) else { return };
+        osc.set_type(OscillatorType::Triangle);
+        let _ = osc.frequency().set_value_at_time(520.0, now);
+        let _ = osc.frequency().exponential_ramp_to_value_at_time(980.0, now + 0.06);
+        let _ = gain.gain().set_value_at_time(vol * 0.28, now);
+        let _ = gain.gain().exponential_ramp_to_value_at_time(0.001, now + 0.075);
+        let _ = osc.connect_with_audio_node(&gain);
+        let _ = gain.connect_with_audio_node(&ctx.destination());
+        let _ = osc.start_with_when(now);
+        let _ = osc.stop_with_when(now + 0.08);
+    }
+
+    pub fn play_pause(&mut self, paused: bool) {
+        let vol = self.volume;
+        let Some(ctx) = self.ensure_ctx() else { return };
+        let now = ctx.current_time();
+        let notes: [f32; 2] = if paused { [660.0, 440.0] } else { [440.0, 660.0] };
+        for (i, freq) in notes.iter().enumerate() {
+            let (Ok(osc), Ok(gain)) = (ctx.create_oscillator(), ctx.create_gain()) else { continue };
+            let t = now + (i as f64) * 0.06;
+            osc.set_type(OscillatorType::Square);
+            let _ = osc.frequency().set_value_at_time(*freq, t);
+            let _ = gain.gain().set_value_at_time(vol * 0.22, t);
+            let _ = gain.gain().exponential_ramp_to_value_at_time(0.001, t + 0.07);
+            let _ = osc.connect_with_audio_node(&gain);
+            let _ = gain.connect_with_audio_node(&ctx.destination());
+            let _ = osc.start_with_when(t);
+            let _ = osc.stop_with_when(t + 0.075);
+        }
+    }
 }

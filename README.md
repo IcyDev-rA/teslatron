@@ -4,12 +4,12 @@ A **100% Rust + WebAssembly** browser restoration of the classic early-2000s Nin
 
 ## Features
 
-- **100% Rust / WebAssembly** (`wasm32-unknown-unknown` + `wasm-bindgen` + `web-sys`) — simulation, AI, sprite decoding, 2.5D Canvas renderer, Web Audio SFX, and UI all run in WASM.
-- **All 4 Classic Maps (13×11)**: `Standard`, `One Passage`, `Walls`, and `Hearts`.
-- **Up to 5 Players**: Play solo against tactical danger-aware BFS bots (`Classic`, `Smart`, `Ruthless`) or add a **Local Player 2** (`WASD` + `Shift`/`E`) on the same keyboard.
-- **Face & Robot Suit Customizer**: Mix and match 3-part classic faces (`33 × 33 × 33 = 35,937` combos) and recolor your robot suit to any preset or custom RGB color.
-- **Retro Web Audio SFX**: Synthesized bomb plants, crackling lightning explosions, power-ups, hits, countdowns, and victory fanfare with mute toggle.
-- **Sudden Death & Progression**: Optional closing walls in the final 30 seconds and local win/KO rank tracking up to *Teslatron God*.
+- **100% Rust / WebAssembly** (`wasm32-unknown-unknown` + `wasm-bindgen` + `web-sys`) — simulation, AI, sprite decoding, 2.5D Canvas renderer, Web Audio SFX, and Windows XP Applet UI all run in WASM.
+- **Classic Java Applet Look**: Exact early-2000s `"Game"` in-game layout (sharp-bordered left roster cards, 13×11 arena, `Enter`-to-chat comic speech bubbles) plus reimagined Title, Lobby, Character Lab, Manual, and Hall of Fame screens.
+- **All 4 Classic Maps (13×11)**: `Standard`, `One Passage`, `Walls`, and `Hearts`, with `4:00` or `20:00 Classic` timers and optional Sudden Death.
+- **Up to 5 Players**: Solo vs. tactical danger-aware BFS bots (`Classic`, `Smart`, `Ruthless`) with interactive lobby face/suit cycling, or add a **Local Player 2** (`WASD` + `Shift`/`E`).
+- **Character Lab**: Mix-and-match 3-part faces (`33 × 33 × 33 = 35,937` combos) and live RGB robot suit paint with animated 4-direction + victory previews.
+- **Hall of Fame & Retro Audio**: Arena Rating ladder culminating in **Tesla God**, synthesized Web Audio SFX, impact screen shake, and mid-match pause.
 
 ## Controls
 
@@ -17,6 +17,7 @@ A **100% Rust + WebAssembly** browser restoration of the classic early-2000s Nin
 | --- | --- | --- | --- |
 | Move | `Arrow Keys` or `WASD` | `Arrow Keys` | `W A S D` |
 | Plant Bomb | `Space` | `Space` | `Left Shift` / `E` / `Q` |
+| Speech Bubble / Pause | `Enter` / `P` or `Esc` | `Enter` / `P` or `Esc` | — |
 
 ## Quick Start
 

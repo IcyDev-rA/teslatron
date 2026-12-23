@@ -1,17 +1,40 @@
 use serde::{Deserialize, Serialize};
 
 use crate::config::{
-    FaceConfig, SuitColor, FACE_COUNT, GUEST_ADJECTIVES, GUEST_ANIMALS, SUIT_PRESETS,
+    Difficulty, FaceConfig, SuitColor, FACE_COUNT, GUEST_ADJECTIVES, GUEST_ANIMALS, SUIT_PRESETS,
 };
 use crate::rng::Rng;
 
 const STORAGE_KEY: &str = "teslatron_rust_profile_v2";
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+fn default_rating() -> i32 {
+    1000
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfileStats {
     pub matches: u32,
     pub wins: u32,
     pub eliminations: u32,
+    #[serde(default = "default_rating")]
+    pub rating: i32,
+    #[serde(default)]
+    pub win_streak: u32,
+    #[serde(default)]
+    pub best_streak: u32,
+}
+
+impl Default for ProfileStats {
+    fn default() -> Self {
+        Self {
+            matches: 0,
+            wins: 0,
+            eliminations: 0,
+            rating: 1000,
+            win_streak: 0,
+            best_streak: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,6 +67,9 @@ impl UserProfile {
                 if let Ok(Some(raw)) = storage.get_item(STORAGE_KEY) {
                     if let Ok(mut parsed) = serde_json::from_str::<UserProfile>(&raw) {
                         parsed.face = parsed.face.normalized();
+                        if parsed.stats.rating <= 0 {
+                            parsed.stats.rating = 1000;
+                        }
                         return parsed;
                     }
                 }
@@ -73,12 +99,28 @@ impl UserProfile {
         SuitColor::from_hex(&self.suit_hex, label)
     }
 
-    pub fn record_match(&mut self, won: bool, eliminations: u32) {
+    pub fn record_match(&mut self, won: bool, eliminations: u32, diff: Difficulty) -> i32 {
         self.stats.matches += 1;
-        if won {
-            self.stats.wins += 1;
-        }
         self.stats.eliminations += eliminations;
+        let delta = if won {
+            self.stats.wins += 1;
+            self.stats.win_streak += 1;
+            if self.stats.win_streak > self.stats.best_streak {
+                self.stats.best_streak = self.stats.win_streak;
+            }
+            let base = match diff {
+                Difficulty::Classic => 45,
+                Difficulty::Smart => 65,
+                Difficulty::Ruthless => 90,
+            };
+            let streak_bonus = ((self.stats.win_streak.saturating_sub(1)) as i32 * 8).min(40);
+            base + (eliminations as i32) * 10 + streak_bonus
+        } else {
+            self.stats.win_streak = 0;
+            -18 + (eliminations as i32) * 8
+        };
+        self.stats.rating = (self.stats.rating + delta).max(600);
         self.save();
+        delta
     }
 }

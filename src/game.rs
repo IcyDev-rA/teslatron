@@ -31,6 +31,7 @@ pub enum GameEvent {
     PlayElimination,
     PlayCountdown(bool),
     PlayVictory,
+    PlayChatPop,
     RosterChanged,
     SystemLog(String),
     MatchEnded {
@@ -72,6 +73,12 @@ pub struct Game {
     pub return_timer: f64,
     pub return_fired: bool,
 
+    pub arena_feed: Vec<(String, f64)>,
+    pub chat_typing: bool,
+    pub paused: bool,
+    pub shake_timer: f64,
+    pub shake_intensity: f64,
+
     pub rng: Rng,
     pub events: Vec<GameEvent>,
 }
@@ -83,6 +90,27 @@ impl Game {
         is_preview_demo: bool,
         sudden_death_enabled: bool,
         auto_return_lobby: bool,
+        seed: Option<u32>,
+    ) -> Self {
+        Self::new_with_duration(
+            map_id,
+            seats,
+            is_preview_demo,
+            sudden_death_enabled,
+            auto_return_lobby,
+            MATCH_DURATION,
+            seed,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_duration(
+        map_id: MapId,
+        seats: &[SeatConfig],
+        is_preview_demo: bool,
+        sudden_death_enabled: bool,
+        auto_return_lobby: bool,
+        duration_secs: f64,
         seed: Option<u32>,
     ) -> Self {
         let mut rng = match seed {
@@ -121,7 +149,7 @@ impl Game {
             last_countdown_num: (COUNTDOWN_SECONDS as i32) + 1,
             go_timer: 0.0,
             nameplate_timer: if is_preview_demo { 0.0 } else { NAMEPLATE_SECONDS },
-            time_remaining: MATCH_DURATION,
+            time_remaining: duration_secs,
             elapsed: 0.0,
             sudden_death_active: false,
             sudden_death_block_timer: 0.0,
@@ -131,8 +159,44 @@ impl Game {
             winner_message: String::new(),
             return_timer: VICTORY_RETURN_DELAY,
             return_fired: false,
+            arena_feed: Vec::new(),
+            chat_typing: false,
+            paused: false,
+            shake_timer: 0.0,
+            shake_intensity: 0.0,
             rng,
             events: vec![GameEvent::RosterChanged],
+        }
+    }
+
+    pub fn say_as_primary(&mut self, text: &str) {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let mut speaker_name = "Player".to_string();
+        if let Some(p) = self.players.iter_mut().find(|p| p.local_player_index == Some(0)) {
+            speaker_name = p.name.clone();
+            p.speech_text = Some(trimmed.to_string());
+            p.speech_timer = 3.8;
+        }
+        self.push_arena_feed(format!("{speaker_name}: {trimmed}"));
+        if !self.is_preview_demo {
+            self.events.push(GameEvent::PlayChatPop);
+        }
+    }
+
+    fn say_as_player_idx(&mut self, idx: usize, text: &str, duration: f64) {
+        if let Some(p) = self.players.get_mut(idx) {
+            p.speech_text = Some(text.to_string());
+            p.speech_timer = duration;
+        }
+    }
+
+    pub fn push_arena_feed(&mut self, line: String) {
+        self.arena_feed.push((line, 6.0));
+        if self.arena_feed.len() > 4 {
+            self.arena_feed.remove(0);
         }
     }
 
@@ -150,7 +214,31 @@ impl Game {
     }
 
     pub fn step(&mut self, dt: f64, p1_input: PlayerInputState, p2_input: PlayerInputState) {
+        if self.paused {
+            return;
+        }
         self.elapsed += dt;
+
+        if self.shake_timer > 0.0 {
+            self.shake_timer = (self.shake_timer - dt).max(0.0);
+            if self.shake_timer <= 0.0 {
+                self.shake_intensity = 0.0;
+            }
+        }
+
+        // Tick speech bubbles & fading arena chat feed across all phases
+        for p in &mut self.players {
+            if p.speech_timer > 0.0 {
+                p.speech_timer = (p.speech_timer - dt).max(0.0);
+                if p.speech_timer <= 0.0 {
+                    p.speech_text = None;
+                }
+            }
+        }
+        for (_, t) in &mut self.arena_feed {
+            *t -= dt;
+        }
+        self.arena_feed.retain(|(_, t)| *t > 0.0);
 
         // 1. Pre-match 3..2..1..GO! countdown
         if self.phase == GamePhase::Countdown {
@@ -623,6 +711,9 @@ impl Game {
         self.explosions
             .push(Explosion::new(bx, by, owner_id, seed, tiles, rays));
         if !self.is_preview_demo {
+            let amp = (1.6 + (range as f64) * 0.5).min(4.6);
+            self.shake_timer = self.shake_timer.max(0.16);
+            self.shake_intensity = self.shake_intensity.max(amp);
             self.events.push(GameEvent::PlayExplosion(range));
         }
     }
@@ -671,27 +762,51 @@ impl Game {
             self.players[victim_idx].death_elapsed = 0.0;
 
             let mut attacker_name = None;
+            let mut attacker_bot_idx = None;
             if let Some(aid) = attacker_id {
                 if aid != vid {
-                    if let Some(att) = self.players.iter_mut().find(|p| p.id == aid) {
+                    if let Some((aidx, att)) = self
+                        .players
+                        .iter_mut()
+                        .enumerate()
+                        .find(|(_, p)| p.id == aid)
+                    {
                         att.eliminations += 1;
                         attacker_name = Some(att.name.clone());
+                        if att.is_bot && att.alive {
+                            attacker_bot_idx = Some(aidx);
+                        }
                     }
                 }
             }
 
             if !self.is_preview_demo {
+                self.shake_timer = self.shake_timer.max(0.24);
+                self.shake_intensity = self.shake_intensity.max(5.2);
                 self.events.push(GameEvent::PlayElimination);
                 let msg = match attacker_name {
-                    Some(aname) => format!("{vname} was eliminated by {aname}."),
-                    None => format!("{vname} was eliminated."),
+                    Some(aname) => format!("{vname} was eliminated by {aname}!"),
+                    None => format!("{vname} was eliminated!"),
                 };
+                self.push_arena_feed(msg.clone());
                 self.events.push(GameEvent::SystemLog(msg));
+                if let Some(aidx) = attacker_bot_idx {
+                    if self.rng.next_f64() < 0.65 {
+                        const KO_QUIPS: [&str; 4] = ["zap!", "gotcha!", "boom!", "bzzz!"];
+                        let q = KO_QUIPS[self.rng.gen_range(KO_QUIPS.len())];
+                        self.say_as_player_idx(aidx, q, 2.2);
+                    }
+                }
             }
             self.events.push(GameEvent::RosterChanged);
         } else {
             if !self.is_preview_demo {
                 self.events.push(GameEvent::PlayDamage);
+                if self.players[victim_idx].is_bot && self.rng.next_f64() < 0.25 {
+                    const HURT_QUIPS: [&str; 3] = ["ouch!", "close!", "whoa!"];
+                    let q = HURT_QUIPS[self.rng.gen_range(HURT_QUIPS.len())];
+                    self.say_as_player_idx(victim_idx, q, 1.8);
+                }
             }
             self.events.push(GameEvent::RosterChanged);
         }
@@ -784,6 +899,11 @@ impl Game {
             self.winner_id = Some(wid);
             self.winner_message = format!("{wname} wins!");
             if !self.is_preview_demo {
+                if self.players[wi].is_bot {
+                    const WIN_QUIPS: [&str; 3] = ["GG!", "gg wp!", "Tesla God!"];
+                    let q = WIN_QUIPS[self.rng.gen_range(WIN_QUIPS.len())];
+                    self.say_as_player_idx(wi, q, 4.0);
+                }
                 self.events.push(GameEvent::PlayVictory);
                 self.events
                     .push(GameEvent::SystemLog(format!("{wname} wins the match!")));
