@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use crate::config::{Difficulty, Direction, PowerUpType, Tile, CHAIN_DELAY, GRID_H, GRID_W};
-use crate::entities::{Bomb, Explosion, Player, PowerUp};
+use crate::entities::{Bomb, BotAiState, Explosion, Player, PowerUp};
 use crate::maps::Grid;
 use crate::rng::Rng;
 
@@ -88,6 +88,8 @@ impl DangerMap {
 }
 
 /// Encapsulated tactical BFS planner for AI bots operating on an immutable tick snapshot.
+/// Uses single-tile step commitment and multi-tile goal persistence so bots glide cleanly
+/// down corridors and wait calmly in cover without vibrating back and forth.
 pub struct BotPlanner<'a> {
     players: &'a [Player],
     grid: &'a Grid,
@@ -113,43 +115,143 @@ impl<'a> BotPlanner<'a> {
         }
     }
 
-    pub fn decide(
-        &self,
-        bot_idx: usize,
-        dt: f64,
-        rng: &mut Rng,
-    ) -> (BotDecision, f64, Option<Direction>) {
+    pub fn decide(&self, bot_idx: usize, dt: f64, rng: &mut Rng) -> (BotDecision, BotAiState) {
         let bot = &self.players[bot_idx];
         let cx = bot.tile_x();
         let cy = bot.tile_y();
         let danger_here = self.danger.time_at(cx, cy);
-        let centered = (bot.x - cx as f64).abs() < 0.16 && (bot.y - cy as f64).abs() < 0.16;
-
-        let think_interval = match bot.difficulty {
-            Difficulty::Ruthless => 0.04,
-            Difficulty::Smart => 0.08,
-            Difficulty::Classic => 0.14,
-        };
-
-        let mut next_think = bot.ai.think_timer - dt;
-        let mut target_dir = bot.ai.target_dir;
         let in_danger = danger_here.is_finite();
 
-        if !in_danger && next_think > 0.0 && target_dir.is_some() {
-            let dec = self.follow_dir(bot, target_dir, false);
-            return (dec, next_think, target_dir);
+        let wait_interval = match bot.difficulty {
+            Difficulty::Ruthless => 0.12,
+            Difficulty::Smart => 0.18,
+            Difficulty::Classic => 0.26,
+        };
+
+        let mut next_ai = bot.ai.clone();
+        next_ai.think_timer = (next_ai.think_timer - dt).max(0.0);
+
+        // 1. Continue an already-committed single-tile step until arrival (or emergency abort)
+        if let (Some((tx, ty)), Some(dir)) = (next_ai.step_target, next_ai.target_dir) {
+            next_ai.step_elapsed += dt;
+            let arrived = Self::has_arrived(bot, tx, ty, dir);
+            let goal_still_safe = !in_danger
+                || next_ai
+                    .goal_tile
+                    .is_none_or(|(gx, gy)| !self.danger.time_at(gx, gy).is_finite());
+
+            if !arrived
+                && goal_still_safe
+                && self.is_step_valid(bot, cx, cy, tx, ty, in_danger, danger_here, next_ai.step_elapsed)
+            {
+                let dec = self.steer_to_tile(bot, tx, ty, dir, false);
+                return (dec, next_ai);
+            }
+
+            // Arrived cleanly or aborted due to obstacle/new threat
+            next_ai.step_target = None;
+            next_ai.target_dir = None;
+            next_ai.step_elapsed = 0.0;
+            if next_ai.goal_tile == Some((cx, cy)) {
+                next_ai.goal_tile = None;
+            }
+            if !goal_still_safe {
+                next_ai.goal_tile = None;
+            }
         }
 
-        if in_danger || next_think <= 0.0 || centered {
-            next_think = think_interval;
-            let (plan_dir, want_bomb) = self.compute_plan(bot, cx, cy, rng);
-            target_dir = plan_dir;
-            let dec = self.follow_dir(bot, plan_dir, want_bomb);
-            return (dec, next_think, target_dir);
+        // 2. If idling safely in cover, respect wait_interval before re-scanning
+        if !in_danger && next_ai.think_timer > 0.0 {
+            return (
+                BotDecision {
+                    move_dir: None,
+                    plant_bomb: false,
+                },
+                next_ai,
+            );
         }
 
-        let dec = self.follow_dir(bot, target_dir, false);
-        (dec, next_think, target_dir)
+        // 3. Compute the next committed tile step & multi-tile goal
+        let (plan_dir, plan_goal, want_bomb) = self.compute_plan(bot, cx, cy, &next_ai, rng);
+
+        if let Some(d) = plan_dir {
+            let (dx, dy) = d.delta();
+            let tx = cx + dx;
+            let ty = cy + dy;
+            next_ai.target_dir = Some(d);
+            next_ai.step_target = Some((tx, ty));
+            next_ai.goal_tile = plan_goal;
+            next_ai.last_dir = Some(d);
+            next_ai.step_elapsed = 0.0;
+            next_ai.think_timer = 0.0;
+            let dec = self.steer_to_tile(bot, tx, ty, d, want_bomb);
+            (dec, next_ai)
+        } else {
+            next_ai.target_dir = None;
+            next_ai.step_target = None;
+            next_ai.goal_tile = None;
+            next_ai.step_elapsed = 0.0;
+            next_ai.think_timer = wait_interval;
+            (
+                BotDecision {
+                    move_dir: None,
+                    plant_bomb: want_bomb,
+                },
+                next_ai,
+            )
+        }
+    }
+
+    fn has_arrived(bot: &Player, tx: i32, ty: i32, dir: Direction) -> bool {
+        let fx = tx as f64;
+        let fy = ty as f64;
+        let perp_ok = if dir.is_vertical() {
+            (bot.x - fx).abs() <= 0.18
+        } else {
+            (bot.y - fy).abs() <= 0.18
+        };
+        if !perp_ok {
+            return false;
+        }
+        match dir {
+            Direction::Right => bot.x >= fx - 0.06,
+            Direction::Left => bot.x <= fx + 0.06,
+            Direction::Down => bot.y >= fy - 0.06,
+            Direction::Up => bot.y <= fy + 0.06,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn is_step_valid(
+        &self,
+        bot: &Player,
+        cx: i32,
+        cy: i32,
+        tx: i32,
+        ty: i32,
+        in_danger: bool,
+        danger_here: f64,
+        step_elapsed: f64,
+    ) -> bool {
+        if step_elapsed > 0.65 || (tx - cx).abs() + (ty - cy).abs() > 1 {
+            return false;
+        }
+        if tx == cx && ty == cy {
+            return true;
+        }
+        if !self.can_step(tx, ty, bot.id) {
+            return false;
+        }
+        let target_danger = self.danger.time_at(tx, ty);
+        if !in_danger {
+            // Never walk into newly-appearing danger when we're safe
+            !target_danger.is_finite()
+        } else if !target_danger.is_finite() {
+            true
+        } else {
+            // Stay on an escape corridor step as long as it won't blow up in our face
+            target_danger >= 0.25 && (danger_here >= 0.25 || target_danger > danger_here)
+        }
     }
 
     fn can_step(&self, tx: i32, ty: i32, bot_id: u32) -> bool {
@@ -164,26 +266,27 @@ impl<'a> BotPlanner<'a> {
         !self.danger.is_fire(tx, ty)
     }
 
-    fn follow_dir(&self, bot: &Player, dir: Option<Direction>, plant_bomb: bool) -> BotDecision {
-        let Some(d) = dir else {
-            return BotDecision { move_dir: None, plant_bomb };
-        };
-        let (dx, dy) = d.delta();
+    fn steer_to_tile(
+        &self,
+        bot: &Player,
+        tx: i32,
+        ty: i32,
+        dir: Direction,
+        plant_bomb: bool,
+    ) -> BotDecision {
         let cx = bot.tile_x();
         let cy = bot.tile_y();
-        let nx = cx + dx;
-        let ny = cy + dy;
 
-        if Grid::in_bounds(nx, ny) && self.danger.is_fire(nx, ny) && !self.danger.is_fire(cx, cy) {
+        if Grid::in_bounds(tx, ty) && self.danger.is_fire(tx, ty) && !self.danger.is_fire(cx, cy) {
             return BotDecision {
                 move_dir: None,
                 plant_bomb: false,
             };
         }
 
-        // Center perpendicularly before turning into a tight corridor
-        if dx != 0 && (bot.y - cy as f64).abs() > 0.22 {
-            let align = if cy as f64 > bot.y {
+        // Align perpendicularly before turning into a tight corridor
+        if !dir.is_vertical() && (bot.y - ty as f64).abs() > 0.22 {
+            let align = if ty as f64 > bot.y {
                 Direction::Down
             } else {
                 Direction::Up
@@ -193,8 +296,8 @@ impl<'a> BotPlanner<'a> {
                 plant_bomb,
             };
         }
-        if dy != 0 && (bot.x - cx as f64).abs() > 0.22 {
-            let align = if cx as f64 > bot.x {
+        if dir.is_vertical() && (bot.x - tx as f64).abs() > 0.22 {
+            let align = if tx as f64 > bot.x {
                 Direction::Right
             } else {
                 Direction::Left
@@ -206,8 +309,34 @@ impl<'a> BotPlanner<'a> {
         }
 
         BotDecision {
-            move_dir: Some(d),
+            move_dir: Some(dir),
             plant_bomb,
+        }
+    }
+
+    /// Deterministic direction priority: straight first, perpendiculars next, 180-degree reversal last.
+    fn ordered_dirs(last_dir: Option<Direction>, bot_id: u32) -> [Direction; 4] {
+        if let Some(d) = last_dir {
+            let (p1, p2) = if d.is_vertical() {
+                if bot_id.is_multiple_of(2) {
+                    (Direction::Left, Direction::Right)
+                } else {
+                    (Direction::Right, Direction::Left)
+                }
+            } else if bot_id.is_multiple_of(2) {
+                (Direction::Up, Direction::Down)
+            } else {
+                (Direction::Down, Direction::Up)
+            };
+            [d, p1, p2, d.opposite()]
+        } else {
+            let shift = (bot_id as usize) % 4;
+            [
+                Direction::ALL[shift],
+                Direction::ALL[(shift + 1) % 4],
+                Direction::ALL[(shift + 2) % 4],
+                Direction::ALL[(shift + 3) % 4],
+            ]
         }
     }
 
@@ -216,21 +345,36 @@ impl<'a> BotPlanner<'a> {
         bot: &Player,
         sx: i32,
         sy: i32,
+        ai: &BotAiState,
         rng: &mut Rng,
-    ) -> (Option<Direction>, bool) {
+    ) -> (Option<Direction>, Option<(i32, i32)>, bool) {
         let danger_here = self.danger.time_at(sx, sy);
 
         // 1. Escape active or impending blast danger
         if danger_here.is_finite() {
-            if let Some(esc) = self.bfs_first_dir(bot, (sx, sy), true, rng, |x, y, dist| {
-                let t = self.danger.time_at(x, y);
-                !t.is_finite() || (dist > 0 && t > danger_here + 0.45)
-            }) {
-                return (Some(esc), false);
+            // Keep heading toward our committed safe refuge if it is still safe and reachable
+            if let Some((gx, gy)) = ai.goal_tile {
+                if (gx, gy) != (sx, sy) && !self.danger.time_at(gx, gy).is_finite() {
+                    if let Some((dir, goal)) =
+                        self.bfs_to_goal(bot, (sx, sy), true, ai.last_dir, |x, y, _| {
+                            x == gx && y == gy
+                        })
+                    {
+                        return (Some(dir), Some(goal), false);
+                    }
+                }
+            }
+            if let Some((esc_dir, esc_goal)) =
+                self.bfs_to_goal(bot, (sx, sy), true, ai.last_dir, |x, y, dist| {
+                    let t = self.danger.time_at(x, y);
+                    !t.is_finite() || (dist > 0 && t > danger_here + 0.45)
+                })
+            {
+                return (Some(esc_dir), Some(esc_goal), false);
             }
             let mut best_dir = None;
-            let mut best_time = danger_here;
-            for d in Direction::ALL {
+            let mut best_time = danger_here + 0.05;
+            for d in Self::ordered_dirs(ai.last_dir, bot.id) {
                 let (dx, dy) = d.delta();
                 let nx = sx + dx;
                 let ny = sy + dy;
@@ -239,7 +383,11 @@ impl<'a> BotPlanner<'a> {
                     best_dir = Some(d);
                 }
             }
-            return (best_dir, false);
+            let goal = best_dir.map(|d| {
+                let (dx, dy) = d.delta();
+                (sx + dx, sy + dy)
+            });
+            return (best_dir, goal, false);
         }
 
         // 2. Plant bomb if a valuable target is in range and a guaranteed escape path exists
@@ -248,51 +396,80 @@ impl<'a> BotPlanner<'a> {
             && !bomb_here
             && self.has_valuable_target(bot, sx, sy)
         {
-            if let Some(esc) = self.find_safe_escape_if_bomb(bot, sx, sy, rng) {
-                let chance = match bot.difficulty {
-                    Difficulty::Ruthless => 0.96,
-                    Difficulty::Smart => 0.85,
-                    Difficulty::Classic => 0.68,
-                };
-                if rng.next_f64() < chance {
-                    return (Some(esc), true);
+            if let Some((esc_dir, esc_goal)) =
+                self.find_safe_escape_if_bomb(bot, sx, sy, ai.last_dir)
+            {
+                if bot.difficulty == Difficulty::Classic && rng.next_f64() > 0.80 {
+                    // Brief human-like hesitation on Classic without pacing away
+                    return (None, None, false);
                 }
+                return (Some(esc_dir), Some(esc_goal), true);
             }
         }
 
-        // 3. Collect nearby safe power-ups
+        // 3. Collect nearby safe power-ups (with goal persistence)
         if !self.powerups.is_empty() {
             let max_dist = if bot.difficulty == Difficulty::Classic { 7 } else { 12 };
-            if let Some(pu_dir) = self.bfs_first_dir(bot, (sx, sy), false, rng, |x, y, dist| {
-                if dist == 0 || dist > max_dist || self.danger.time_at(x, y).is_finite() {
-                    return false;
+            if let Some((gx, gy)) = ai.goal_tile {
+                if (gx, gy) != (sx, sy)
+                    && !self.danger.time_at(gx, gy).is_finite()
+                    && self.has_collectible_powerup(gx, gy)
+                {
+                    if let Some((pu_dir, pu_goal)) =
+                        self.bfs_to_goal(bot, (sx, sy), false, ai.last_dir, |x, y, dist| {
+                            dist <= max_dist && x == gx && y == gy
+                        })
+                    {
+                        return (Some(pu_dir), Some(pu_goal), false);
+                    }
                 }
-                self.powerups.iter().any(|p| {
-                    p.x == x
-                        && p.y == y
-                        && matches!(
-                            p.kind,
-                            PowerUpType::Heart
-                                | PowerUpType::Bomb
-                                | PowerUpType::Lightning
-                                | PowerUpType::Boot
-                        )
+            }
+            if let Some((pu_dir, pu_goal)) =
+                self.bfs_to_goal(bot, (sx, sy), false, ai.last_dir, |x, y, dist| {
+                    dist > 0
+                        && dist <= max_dist
+                        && !self.danger.time_at(x, y).is_finite()
+                        && self.has_collectible_powerup(x, y)
                 })
-            }) {
-                return (Some(pu_dir), false);
+            {
+                return (Some(pu_dir), Some(pu_goal), false);
             }
         }
 
-        // 4. Hunt opponents or destructible blocks
-        if let Some(hunt_dir) = self.bfs_first_dir(bot, (sx, sy), false, rng, |x, y, dist| {
-            dist > 0
-                && !self.danger.time_at(x, y).is_finite()
-                && self.has_valuable_target(bot, x, y)
-        }) {
-            return (Some(hunt_dir), false);
+        // If all bombs are currently deployed and no safe power-ups are available,
+        // wait calmly in cover instead of pacing back and forth until a bomb detonates.
+        if bot.active_bombs >= bot.max_bombs {
+            return (None, None, false);
         }
 
-        // 5. Patrol toward nearest alive opponent (uses perceived/remote position so half-tile desync fools opponents)
+        // 4. Hunt opponents or destructible blocks (with goal persistence, only targeting safe bomb spots)
+        if let Some((gx, gy)) = ai.goal_tile {
+            if (gx, gy) != (sx, sy)
+                && !self.danger.time_at(gx, gy).is_finite()
+                && self.has_valuable_target(bot, gx, gy)
+                && self.find_safe_escape_if_bomb(bot, gx, gy, ai.last_dir).is_some()
+            {
+                if let Some((hunt_dir, hunt_goal)) =
+                    self.bfs_to_goal(bot, (sx, sy), false, ai.last_dir, |x, y, _| {
+                        x == gx && y == gy
+                    })
+                {
+                    return (Some(hunt_dir), Some(hunt_goal), false);
+                }
+            }
+        }
+        if let Some((hunt_dir, hunt_goal)) =
+            self.bfs_to_goal(bot, (sx, sy), false, ai.last_dir, |x, y, dist| {
+                dist > 0
+                    && !self.danger.time_at(x, y).is_finite()
+                    && self.has_valuable_target(bot, x, y)
+                    && self.find_safe_escape_if_bomb(bot, x, y, ai.last_dir).is_some()
+            })
+        {
+            return (Some(hunt_dir), Some(hunt_goal), false);
+        }
+
+        // 5. Advance smoothly via BFS toward the nearest alive opponent (uses perceived/remote position)
         if let Some(opp) = self
             .players
             .iter()
@@ -307,25 +484,49 @@ impl<'a> BotPlanner<'a> {
         {
             let ox = opp.perceived_tile_x();
             let oy = opp.perceived_tile_y();
-            let mut best_dir = None;
-            let mut best_score = f64::INFINITY;
-            for d in Direction::ALL {
-                let (dx, dy) = d.delta();
-                let nx = sx + dx;
-                let ny = sy + dy;
-                if !self.can_step(nx, ny, bot.id) || self.danger.time_at(nx, ny).is_finite() {
-                    continue;
+            let cur_dist = (sx - ox).abs() + (sy - oy).abs();
+            if cur_dist > 1 {
+                if let Some((gx, gy)) = ai.goal_tile {
+                    if (gx, gy) != (sx, sy)
+                        && !self.danger.time_at(gx, gy).is_finite()
+                        && (gx - ox).abs() + (gy - oy).abs() < cur_dist
+                    {
+                        if let Some((dir, goal)) =
+                            self.bfs_to_goal(bot, (sx, sy), false, ai.last_dir, |x, y, _| {
+                                x == gx && y == gy
+                            })
+                        {
+                            return (Some(dir), Some(goal), false);
+                        }
+                    }
                 }
-                let score = ((nx - ox).abs() + (ny - oy).abs()) as f64 + rng.next_f64() * 0.6;
-                if score < best_score {
-                    best_score = score;
-                    best_dir = Some(d);
+                if let Some((dir, goal)) =
+                    self.bfs_to_goal(bot, (sx, sy), false, ai.last_dir, |x, y, dist| {
+                        dist > 0
+                            && !self.danger.time_at(x, y).is_finite()
+                            && (x - ox).abs() + (y - oy).abs() < cur_dist
+                    })
+                {
+                    return (Some(dir), Some(goal), false);
                 }
             }
-            return (best_dir, false);
         }
 
-        (None, false)
+        (None, None, false)
+    }
+
+    fn has_collectible_powerup(&self, x: i32, y: i32) -> bool {
+        self.powerups.iter().any(|p| {
+            p.x == x
+                && p.y == y
+                && matches!(
+                    p.kind,
+                    PowerUpType::Heart
+                        | PowerUpType::Bomb
+                        | PowerUpType::Lightning
+                        | PowerUpType::Boot
+                )
+        })
     }
 
     fn has_valuable_target(&self, bot: &Player, x: i32, y: i32) -> bool {
@@ -386,8 +587,8 @@ impl<'a> BotPlanner<'a> {
         bot: &Player,
         bx: i32,
         by: i32,
-        rng: &mut Rng,
-    ) -> Option<Direction> {
+        last_dir: Option<Direction>,
+    ) -> Option<(Direction, (i32, i32))> {
         let mut new_blast = [[false; GRID_W]; GRID_H];
         new_blast[by as usize][bx as usize] = true;
         trace_rays(bx, by, bot.bomb_range, self.grid, |tx, ty| {
@@ -400,8 +601,7 @@ impl<'a> BotPlanner<'a> {
         visited[by as usize][bx as usize] = true;
 
         let mut queue: VecDeque<(i32, i32, Direction, usize)> = VecDeque::new();
-        let mut dirs = Direction::ALL;
-        rng.shuffle(&mut dirs);
+        let dirs = Self::ordered_dirs(last_dir, bot.id);
 
         for d in dirs {
             let (dx, dy) = d.delta();
@@ -416,12 +616,12 @@ impl<'a> BotPlanner<'a> {
 
         while let Some((cx, cy, first_dir, dist)) = queue.pop_front() {
             if !new_blast[cy as usize][cx as usize] && !self.danger.time_at(cx, cy).is_finite() {
-                return Some(first_dir);
+                return Some((first_dir, (cx, cy)));
             }
             if dist >= max_steps {
                 continue;
             }
-            for d in Direction::ALL {
+            for d in dirs {
                 let (dx, dy) = d.delta();
                 let nx = cx + dx;
                 let ny = cy + dy;
@@ -439,14 +639,14 @@ impl<'a> BotPlanner<'a> {
         None
     }
 
-    fn bfs_first_dir<F>(
+    fn bfs_to_goal<F>(
         &self,
         bot: &Player,
         start: (i32, i32),
         allow_danger: bool,
-        rng: &mut Rng,
+        last_dir: Option<Direction>,
         goal: F,
-    ) -> Option<Direction>
+    ) -> Option<(Direction, (i32, i32))>
     where
         F: Fn(i32, i32, usize) -> bool,
     {
@@ -456,17 +656,14 @@ impl<'a> BotPlanner<'a> {
         let mut queue: VecDeque<(i32, i32, Option<Direction>, usize)> = VecDeque::new();
         queue.push_back((sx, sy, None, 0));
         let speed = bot.speed();
+        let dirs = Self::ordered_dirs(last_dir, bot.id);
 
         while let Some((cx, cy, first_dir, dist)) = queue.pop_front() {
             if dist > 0 && goal(cx, cy, dist) {
-                return first_dir;
+                return first_dir.map(|d| (d, (cx, cy)));
             }
             if dist >= 18 {
                 continue;
-            }
-            let mut dirs = Direction::ALL;
-            if dist == 0 {
-                rng.shuffle(&mut dirs);
             }
             for d in dirs {
                 let (dx, dy) = d.delta();

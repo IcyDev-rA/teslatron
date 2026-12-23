@@ -5,7 +5,6 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 use web_sys::{Document, Element, Event, HtmlInputElement, KeyboardEvent, MouseEvent, Window};
 
-use crate::artwork::speaker_icon_svg;
 use crate::config::{Difficulty, FaceConfig};
 use crate::game::GamePhase;
 use crate::maps::MapId;
@@ -105,6 +104,12 @@ impl App {
         }
 
         if is_typing_target(ev) {
+            return;
+        }
+
+        if code == "KeyM" && !ev.ctrl_key() && !ev.meta_key() && !ev.alt_key() {
+            ev.prevent_default();
+            self.toggle_sfx();
             return;
         }
 
@@ -245,20 +250,16 @@ impl App {
                     }
                 }
             }
-            "toggle-sfx" => {
-                let next = !self.sound.enabled;
-                self.sound.enabled = next;
-                self.profile.sound_enabled = next;
-                self.profile.save();
-                if next {
-                    self.sound.play_ui_click();
-                }
-                if let Some(btn) = self.doc.get_element_by_id("xp-sfx-btn") {
-                    btn.set_inner_html(&format!(
-                        "{} <span>{}</span>",
-                        speaker_icon_svg(next),
-                        if next { "SFX: ON" } else { "SFX: OFF" }
-                    ));
+            "toggle-sfx" => self.toggle_sfx(),
+            "cycle-spectator-speed" => {
+                self.spectator_speed = match self.spectator_speed {
+                    1 => 2,
+                    2 => 4,
+                    _ => 1,
+                };
+                self.sound.play_ui_click();
+                if let Some(btn) = self.doc.get_element_by_id("spectator-speed-btn") {
+                    btn.set_text_content(Some(&format!("Speed: {}×", self.spectator_speed)));
                 }
             }
             "quick-match" => {

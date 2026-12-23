@@ -6,8 +6,8 @@ A **100% pure Rust + WebAssembly** browser restoration of the classic early-2000
 
 - **100% Rust / WebAssembly** (`wasm32-unknown-unknown` + `wasm-bindgen` + `web-sys`) — simulation, tactical BFS AI, lossless RLE sprite decoding, 2.5D Canvas renderer, Web Audio SFX, and retro Win32/XP Applet UI all run natively in WASM.
 - **Authentic Early-2000s XP Applet UI**: Classic `#3a6ea5` desktop, sharp `0px` 3D beveled controls, `"Java Applet Window"` status bar, 1:1 `"Game"` in-game window layout, plus reimagined Title, Lobby, Character Lab, Manual, and Hall of Fame screens.
-- **All 4 Classic Maps (13×11)**: `Standard`, `One Passage`, `Walls`, and `Hearts`, with `4:00` or `20:00 Classic` timers and optional Sudden Death.
-- **Faithful Mechanics & Classic Quirks**: 3-heart survival with shrinking HUD heart pop, 4 authentic power-ups (`Bomb`, `Lightning`, `Boot`, `Heart`), seamless 4-direction lightning beams, instant type-to-chat comic speech bubbles, and the classic **half-tile block walk desync glitch** (locally stopped on your screen while other players/bots see you walk past the block until you stop or take damage).
+- **All 4 Classic Maps (13×11) + Lobby Map Voting**: `Standard`, `One Passage`, `Walls`, and `Hearts` with pre-match lobby voting (0 votes picks a random map), `4:00` or `20:00 Classic` timers, and Sudden Death with warning banner & klaxon alarm.
+- **Faithful Mechanics & Classic Quirks**: 3-heart survival with shrinking HUD heart pop, 4 authentic power-ups (`Bomb`, `Lightning`, `Boot`, `Heart`), seamless 4-direction lightning beams, `Enter`-triggered comic speech bubbles, post-elimination spectator fast-forward (`1× / 2× / 4×`), post-match rating summary, and the classic **half-tile block walk desync glitch** (locally stopped on your screen while other players/bots see you walk past the block until you stop or take damage).
 - **Up to 5 Players**: Solo vs. danger-aware BFS bots (`Classic`, `Smart`, `Ruthless`) with clickable lobby bot face/suit cycling, or **Local Player 2** (`WASD` + `Shift`/`E`).
 - **Character Lab & Hall of Fame**: Mix-and-match 3-part faces (`33 × 33 × 33 = 35,937` combos), live RGB suit paint with animated robot previews, and an Arena Rating ladder culminating in **Tesla God**.
 
@@ -17,7 +17,7 @@ A **100% pure Rust + WebAssembly** browser restoration of the classic early-2000
 | --- | --- | --- | --- |
 | Move | `Arrow Keys` or `WASD` | `Arrow Keys` | `W A S D` |
 | Plant Bomb | `Space` | `Space` | `Left Shift` / `E` / `Q` |
-| Speech Bubble / Pause | Type or `Enter` / `P` or `Esc` | Type or `Enter` / `P` or `Esc` | — |
+| Chat / Pause / Mute | `Enter` / `P` or `Esc` / `M` | `Enter` / `P` or `Esc` / `M` | — |
 
 ## Quick Start
 

@@ -20,6 +20,14 @@ pub struct SeatConfig {
 pub struct BotAiState {
     pub think_timer: f64,
     pub target_dir: Option<Direction>,
+    /// Next single-tile waypoint the bot has committed to reaching before re-planning
+    pub step_target: Option<(i32, i32)>,
+    /// Multi-tile destination tile for goal persistence across steps
+    pub goal_tile: Option<(i32, i32)>,
+    /// Most recent movement direction (prefers straight travel and avoids 180-degree jitter)
+    pub last_dir: Option<Direction>,
+    /// Watchdog timer for the current committed step
+    pub step_elapsed: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -107,6 +115,10 @@ impl Player {
             ai: BotAiState {
                 think_timer: initial_delay,
                 target_dir: None,
+                step_target: None,
+                goal_tile: None,
+                last_dir: None,
+                step_elapsed: 0.0,
             },
         }
     }

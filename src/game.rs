@@ -85,6 +85,7 @@ impl ScreenShake {
 pub struct SuddenDeathController {
     pub enabled: bool,
     pub active: bool,
+    pub banner_timer: f64,
     block_timer: f64,
     spiral: Vec<(i32, i32)>,
     index: usize,
@@ -95,6 +96,7 @@ impl SuddenDeathController {
         Self {
             enabled,
             active: false,
+            banner_timer: 0.0,
             block_timer: 0.0,
             spiral: build_spiral_order(),
             index: 0,
@@ -104,6 +106,7 @@ impl SuddenDeathController {
     pub fn try_activate(&mut self, time_remaining: f64, is_preview_demo: bool) -> bool {
         if self.enabled && !is_preview_demo && time_remaining <= 30.0 && !self.active {
             self.active = true;
+            self.banner_timer = 2.4;
             true
         } else {
             false
@@ -119,6 +122,9 @@ impl SuddenDeathController {
         bombs: &mut Vec<Bomb>,
         players: &mut [Player],
     ) -> Vec<usize> {
+        if self.banner_timer > 0.0 {
+            self.banner_timer = (self.banner_timer - dt).max(0.0);
+        }
         let mut crushed_players = Vec::new();
         if !self.active {
             return crushed_players;
@@ -175,6 +181,7 @@ pub enum GameEvent {
     PlayDamage,
     PlayElimination,
     PlayCountdown(bool),
+    PlaySuddenDeath,
     PlayVictory,
     PlayChatPop,
     RosterChanged,
@@ -353,6 +360,19 @@ impl Game {
         self.players.iter().find(|p| p.local_player_index == Some(0))
     }
 
+    pub fn all_humans_eliminated(&self) -> bool {
+        let mut saw_human = false;
+        for p in &self.players {
+            if p.local_player_index.is_some() {
+                saw_human = true;
+                if p.alive {
+                    return false;
+                }
+            }
+        }
+        saw_human
+    }
+
     pub fn step(&mut self, dt: f64, p1_input: PlayerInputState, p2_input: PlayerInputState) {
         if self.paused {
             return;
@@ -441,6 +461,8 @@ impl Game {
             .sudden_death
             .try_activate(self.time_remaining, self.is_preview_demo)
         {
+            self.events.push(GameEvent::PlaySuddenDeath);
+            self.push_arena_feed("SUDDEN DEATH! Walls are closing in!".into());
             self.events
                 .push(GameEvent::SystemLog("Sudden Death! Walls are closing in!".into()));
         }
@@ -468,7 +490,7 @@ impl Game {
 
         // 5. Decide actions for all players & bots
         let mut actions: Vec<(Option<Direction>, bool)> = Vec::with_capacity(self.players.len());
-        let mut bot_updates: Vec<(usize, f64, Option<Direction>)> = Vec::new();
+        let mut bot_updates: Vec<(usize, crate::entities::BotAiState)> = Vec::new();
         {
             let planner = BotPlanner::new(
                 &self.players,
@@ -483,8 +505,8 @@ impl Game {
                     continue;
                 }
                 if p.is_bot {
-                    let (dec, next_think, target_dir) = planner.decide(i, dt, &mut self.rng);
-                    bot_updates.push((i, next_think, target_dir));
+                    let (dec, next_ai) = planner.decide(i, dt, &mut self.rng);
+                    bot_updates.push((i, next_ai));
                     actions.push((dec.move_dir, dec.plant_bomb));
                 } else {
                     let inp = match p.local_player_index {
@@ -496,9 +518,8 @@ impl Game {
                 }
             }
         }
-        for (i, next_think, target_dir) in bot_updates {
-            self.players[i].ai.think_timer = next_think;
-            self.players[i].ai.target_dir = target_dir;
+        for (i, next_ai) in bot_updates {
+            self.players[i].ai = next_ai;
         }
 
         // 6. Apply timers, bomb placement, smooth movement, and classic half-tile block walk desync glitch
@@ -1370,5 +1391,89 @@ mod tests {
 
         game.resolve_time_up();
         assert_eq!(game.winner_id, Some(game.players[0].id));
+    }
+
+    #[test]
+    fn bot_ai_walks_smoothly_without_rapid_oscillation() {
+        let seats = demo_seats();
+        let idle = PlayerInputState::default();
+        let dt = 1.0 / 60.0;
+
+        for map in MapId::ALL {
+            let mut game = Game::new(map, &seats, false, true, false, Some(2026));
+            game.phase = GamePhase::Playing;
+
+            let n = game.players.len();
+            let mut last_dir: Vec<Option<Direction>> = vec![None; n];
+            let mut time_in_dir: Vec<f64> = vec![0.0; n];
+            let mut rapid_reversals: Vec<u32> = vec![0; n];
+            let mut tile_history: Vec<Vec<(i32, i32)>> = vec![Vec::new(); n];
+            let mut abab_loops: Vec<u32> = vec![0; n];
+            let mut total_bombs_planted: u32 = 0;
+
+            for _ in 0..1500 {
+                if game.phase != GamePhase::Playing {
+                    break;
+                }
+                let prev_bombs = game.bombs.len();
+                game.step(dt, idle, idle);
+                if game.bombs.len() > prev_bombs {
+                    total_bombs_planted += (game.bombs.len() - prev_bombs) as u32;
+                }
+                for (i, p) in game.players.iter().enumerate() {
+                    if !p.alive {
+                        continue;
+                    }
+                    let tile = (p.tile_x(), p.tile_y());
+                    if tile_history[i].last().copied() != Some(tile) {
+                        tile_history[i].push(tile);
+                        let len = tile_history[i].len();
+                        if len >= 4
+                            && tile_history[i][len - 1] == tile_history[i][len - 3]
+                            && tile_history[i][len - 2] == tile_history[i][len - 4]
+                        {
+                            abab_loops[i] += 1;
+                        }
+                    }
+
+                    if !p.is_moving {
+                        last_dir[i] = None;
+                        time_in_dir[i] = 0.0;
+                        continue;
+                    }
+                    if let Some(prev) = last_dir[i] {
+                        if prev == p.direction {
+                            time_in_dir[i] += dt;
+                        } else {
+                            if prev.opposite() == p.direction && time_in_dir[i] < 0.25 {
+                                rapid_reversals[i] += 1;
+                            }
+                            last_dir[i] = Some(p.direction);
+                            time_in_dir[i] = dt;
+                        }
+                    } else {
+                        last_dir[i] = Some(p.direction);
+                        time_in_dir[i] = dt;
+                    }
+                }
+            }
+
+            assert!(
+                total_bombs_planted >= 5,
+                "{map:?}: bots should remain active and plant bombs, got {total_bombs_planted}"
+            );
+            for i in 0..n {
+                assert!(
+                    rapid_reversals[i] <= 3,
+                    "{map:?}: bot {i} had {} rapid 180-degree reversals in 25s",
+                    rapid_reversals[i]
+                );
+                assert!(
+                    abab_loops[i] <= 4,
+                    "{map:?}: bot {i} paced in A-B-A-B loops {} times in 25s",
+                    abab_loops[i]
+                );
+            }
+        }
     }
 }

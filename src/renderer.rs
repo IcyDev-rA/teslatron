@@ -452,6 +452,8 @@ impl<'a> ArenaRenderer<'a> {
             self.draw_center_banner(&num.to_string(), Some("get ready!"), true);
         } else if game.go_timer > 0.0 {
             self.draw_center_banner("GO!", None, true);
+        } else if game.sudden_death.banner_timer > 0.0 && game.phase == GamePhase::Playing {
+            self.draw_center_banner("SUDDEN DEATH!", Some("walls are closing in!"), false);
         } else if game.phase == GamePhase::Finished {
             let sec = (game.return_timer.ceil() as i32).max(0);
             let sub = if game.auto_return_lobby {

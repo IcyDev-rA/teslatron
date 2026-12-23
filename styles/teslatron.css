@@ -1324,15 +1324,62 @@ canvas {
   outline: none;
 }
 
+.spectator-bar {
+  position: absolute;
+  right: 8px;
+  bottom: 26px;
+  display: none;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  background: var(--win-face);
+  border: 2px solid;
+  border-color: var(--win-hi) var(--win-dark) var(--win-dark) var(--win-hi);
+  outline: 1px solid #000000;
+  z-index: 6;
+}
+
+.spectator-bar.open {
+  display: flex;
+}
+
+.spectator-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #111111;
+}
+
 .ingame-end-actions,
 .ingame-pause-actions {
   position: absolute;
-  top: 61%;
+  top: 60%;
   left: 50%;
   transform: translateX(-50%);
   display: none;
   gap: 8px;
   z-index: 7;
+}
+
+.ingame-end-actions {
+  flex-direction: column;
+  align-items: center;
+}
+
+.end-match-summary {
+  background: var(--win-face);
+  border: 2px solid;
+  border-color: var(--win-hi) var(--win-dark) var(--win-dark) var(--win-hi);
+  outline: 1px solid #000000;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #111111;
+  white-space: nowrap;
+}
+
+.end-match-btn-row {
+  display: flex;
+  gap: 8px;
 }
 
 .ingame-pause-actions.open {

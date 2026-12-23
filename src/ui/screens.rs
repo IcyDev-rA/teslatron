@@ -660,10 +660,10 @@ impl App {
               <div class="manual-grid">
                 <div class="applet-panel">
                   <div class="applet-panel-head"><span>Controls</span></div>
-                  <div class="applet-panel-body" style="display:flex; flex-direction:column; gap:10px;">
+                  <div class="applet-panel-body" style="display:flex; flex-direction:column; gap:8px;">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                      <strong>Move Robot (P1)</strong>
-                      <span><span class="keycap">↑</span> <span class="keycap">←</span> <span class="keycap">↓</span> <span class="keycap">→</span></span>
+                      <strong>Move Robot (Solo)</strong>
+                      <span><span class="keycap">↑←↓→</span> / <span class="keycap">WASD</span></span>
                     </div>
                     <div style="display:flex; justify-content:space-between; align-items:center;">
                       <strong>Plant Tesla Bomb (P1)</strong>
@@ -674,10 +674,10 @@ impl App {
                       <span class="keycap" style="min-width:86px;">Enter</span>
                     </div>
                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                      <strong>Pause / Resume Match</strong>
-                      <span><span class="keycap">P</span> / <span class="keycap">Esc</span></span>
+                      <strong>Pause / Mute SFX</strong>
+                      <span><span class="keycap">P</span> <span class="keycap">Esc</span> / <span class="keycap">M</span></span>
                     </div>
-                    <div style="display:flex; justify-content:space-between; align-items:center; padding-top:6px; border-top:1px solid #e5dfd0;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding-top:6px; border-top:1px solid #808080;">
                       <strong>Local Player 2 (when added)</strong>
                       <span><span class="keycap">WASD</span> + <span class="keycap">Shift</span></span>
                     </div>
@@ -710,11 +710,12 @@ impl App {
               </div>
 
               <div class="applet-panel">
-                <div class="applet-panel-head"><span>Pro Tips</span></div>
-                <div class="applet-panel-body" style="font-size:12px; color:#2b2923; display:flex; flex-direction:column; gap:5px;">
-                  <div>• Blast sparkling blue energy blocks to open paths and uncover hidden power-ups.</div>
-                  <div>• Bombs trigger instant <strong>chain reactions</strong> when hit by another explosion — use chains to trap opponents!</div>
-                  <div>• Win matches on Classic, Smart, or Ruthless AI to climb the Arena Rating ladder all the way to <strong>Tesla God</strong>!</div>
+                <div class="applet-panel-head"><span>Pro Tips &amp; Classic Quirks</span></div>
+                <div class="applet-panel-body" style="font-size:11.5px; color:#2b2923; display:flex; flex-direction:column; gap:4px;">
+                  <div>• Vote for maps in the Lobby before starting — if nobody votes, a <strong>random classic map</strong> is picked automatically.</div>
+                  <div>• Bombs trigger instant <strong>chain reactions</strong> when hit by another blast; exposed power-ups get vaporized by later blasts.</div>
+                  <div>• <strong>Classic Half-Tile Glitch:</strong> stand on a half-tile edge and hold walk into a block — you stay stopped locally while opponents see you walk past it until you stop or take damage!</div>
+                  <div>• Win matches on Classic, Smart, or Ruthless AI to climb the Arena Rating ladder all the way to <strong>Tesla God</strong>.</div>
                 </div>
               </div>
 
@@ -965,6 +966,12 @@ impl App {
                   <button type="submit" class="btn-mini">Send</button>
                 </form>
 
+                <div class="spectator-bar" id="spectator-bar">
+                  <span class="spectator-label">Spectating</span>
+                  <button type="button" class="btn-mini" id="spectator-speed-btn" data-action="cycle-spectator-speed">Speed: 1×</button>
+                  <button type="button" class="btn-mini" data-action="exit-to-lobby">Lobby</button>
+                </div>
+
                 <div class="ingame-pause-actions" id="ingame-pause-actions">
                   <button type="button" class="btn-arcade-primary" data-action="toggle-pause">Resume &raquo;</button>
                   <button type="button" class="btn-arcade-secondary" data-action="rematch">Restart</button>
@@ -972,9 +979,12 @@ impl App {
                 </div>
 
                 <div class="ingame-end-actions" id="ingame-end-actions">
-                  <button type="button" class="btn-arcade-secondary" data-action="say-gg">Say GG!</button>
-                  <button type="button" class="btn-arcade-primary" data-action="rematch">Rematch &raquo;</button>
-                  <button type="button" class="btn-arcade-secondary" data-action="exit-to-lobby">Back to Lobby</button>
+                  <div class="end-match-summary" id="end-match-summary"></div>
+                  <div class="end-match-btn-row">
+                    <button type="button" class="btn-arcade-secondary" data-action="say-gg">Say GG!</button>
+                    <button type="button" class="btn-arcade-primary" data-action="rematch">Rematch &raquo;</button>
+                    <button type="button" class="btn-arcade-secondary" data-action="exit-to-lobby">Back to Lobby</button>
+                  </div>
                 </div>
               </div>
             </div>

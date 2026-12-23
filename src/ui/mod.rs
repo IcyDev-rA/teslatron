@@ -45,6 +45,7 @@ pub struct App {
     pub(super) match_canvas: Option<HtmlCanvasElement>,
     pub(super) roster_dom: Vec<RosterItemDom>,
     pub(super) inline_chat_open: bool,
+    pub(super) spectator_speed: u8,
 
     last_frame_ms: f64,
     accumulator: f64,
@@ -88,6 +89,7 @@ impl App {
             match_canvas: None,
             roster_dom: Vec::new(),
             inline_chat_open: false,
+            spectator_speed: 1,
             last_frame_ms: now,
             accumulator: 0.0,
         }));
@@ -95,6 +97,23 @@ impl App {
         app.borrow_mut().render_all();
         Self::attach_listeners(&app, &window, &doc, &root);
         Self::start_raf_loop(&app);
+    }
+
+    pub(super) fn toggle_sfx(&mut self) {
+        let next = !self.sound.enabled;
+        self.sound.enabled = next;
+        self.profile.sound_enabled = next;
+        self.profile.save();
+        if next {
+            self.sound.play_ui_click();
+        }
+        if let Some(btn) = self.doc.get_element_by_id("xp-sfx-btn") {
+            btn.set_inner_html(&format!(
+                "{} <span>{}</span>",
+                speaker_icon_svg(next),
+                if next { "SFX: ON" } else { "SFX: OFF" }
+            ));
+        }
     }
 
     fn start_raf_loop(app: &Rc<RefCell<Self>>) {
@@ -134,11 +153,27 @@ impl App {
         }
 
         const FIXED_DT: f64 = 1.0 / 60.0;
-        self.accumulator += raw_dt;
+        let is_spectating = self
+            .active_match
+            .as_ref()
+            .map(|g| {
+                g.phase == crate::game::GamePhase::Playing
+                    && !g.paused
+                    && g.all_humans_eliminated()
+            })
+            .unwrap_or(false);
+        let speed_mult = if is_spectating {
+            self.spectator_speed.clamp(1, 4) as f64
+        } else {
+            1.0
+        };
+        self.accumulator += raw_dt * speed_mult;
 
         let mut pending_events = Vec::new();
-        while self.accumulator >= FIXED_DT {
+        let mut steps = 0u8;
+        while self.accumulator >= FIXED_DT && steps < 12 {
             self.accumulator -= FIXED_DT;
+            steps += 1;
 
             if let Some(ref mut game) = self.active_match {
                 let p1 = self.input.consume_player_input(0);
@@ -153,6 +188,19 @@ impl App {
                     let _ = demo.drain_events();
                 }
             }
+        }
+
+        if let Some(bar) = self.doc.get_element_by_id("spectator-bar") {
+            let show = self
+                .active_match
+                .as_ref()
+                .map(|g| {
+                    g.phase == crate::game::GamePhase::Playing
+                        && !g.paused
+                        && g.all_humans_eliminated()
+                })
+                .unwrap_or(false);
+            let _ = bar.class_list().toggle_with_force("open", show);
         }
 
         let (roster_dirty, should_return_lobby) = self.dispatch_game_events(pending_events);
@@ -183,6 +231,7 @@ impl App {
                 GameEvent::PlayDamage => self.sound.play_damage(),
                 GameEvent::PlayElimination => self.sound.play_elimination(),
                 GameEvent::PlayCountdown(is_go) => self.sound.play_countdown(is_go),
+                GameEvent::PlaySuddenDeath => self.sound.play_sudden_death(),
                 GameEvent::PlayVictory => self.sound.play_victory(),
                 GameEvent::PlayChatPop => self.sound.play_chat_pop(),
                 GameEvent::RosterChanged => roster_dirty = true,
@@ -192,11 +241,17 @@ impl App {
                     p1_eliminations,
                     ..
                 } => {
+                    self.spectator_speed = 1;
                     let delta = self
                         .profile
                         .record_match(p1_won, p1_eliminations, self.room.difficulty);
                     let tier = get_rank_tier(self.profile.stats.rating);
                     let sign = if delta >= 0 { "+" } else { "" };
+                    let elapsed_secs = self
+                        .active_match
+                        .as_ref()
+                        .map(|g| g.elapsed.round() as u32)
+                        .unwrap_or(0);
                     let summary = format!(
                         "Arena Rating: {} ({sign}{delta} pts · {})",
                         self.profile.stats.rating, tier.title
@@ -205,6 +260,18 @@ impl App {
                         g.push_arena_feed(summary.clone());
                     }
                     self.room.push_chat(true, None, summary);
+                    if let Some(sum_el) = self.doc.get_element_by_id("end-match-summary") {
+                        sum_el.set_text_content(Some(&format!(
+                            "{} · {}:{:02} · {} KO{} · Rating {} ({sign}{delta} pts · {})",
+                            self.room.map_id.name(),
+                            elapsed_secs / 60,
+                            elapsed_secs % 60,
+                            p1_eliminations,
+                            if p1_eliminations == 1 { "" } else { "s" },
+                            self.profile.stats.rating,
+                            tier.title,
+                        )));
+                    }
                     if let Some(el) = self.doc.get_element_by_id("ingame-end-actions") {
                         let _ = el.set_attribute("style", "display: flex;");
                     }
@@ -225,6 +292,7 @@ impl App {
         self.demo_game = None;
         self.demo_canvas = None;
         self.inline_chat_open = false;
+        self.spectator_speed = 1;
 
         for s in &self.room.seats {
             self.atlas.ensure_robot_set(&self.doc, &s.suit);
@@ -265,6 +333,7 @@ impl App {
         self.match_canvas = None;
         self.roster_dom.clear();
         self.inline_chat_open = false;
+        self.spectator_speed = 1;
         self.input.clear();
         self.room.map_votes.clear_all();
         if let Some(body) = self.doc.body() {

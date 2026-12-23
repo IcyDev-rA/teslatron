@@ -54,29 +54,25 @@ impl SoundEngine {
     pub fn play_explosion(&mut self, range: u8) {
         let vol = self.volume;
         let dur = (0.24 + (range as f64) * 0.025).min(0.42);
-        let sample_count = (44100.0 * dur) as usize;
-        let mut samples = Vec::with_capacity(sample_count);
-        for i in 0..sample_count {
-            let env = (1.0 - (i as f64) / (sample_count as f64)).powf(1.4) as f32;
-            let crackle = if i % 19 < 3 { 1.4 } else { 0.7 };
-            let noise = (self.rng.next_f64() as f32 * 2.0 - 1.0) * env * crackle;
-            samples.push(noise);
-        }
-
+        // Generate noise directly at the AudioContext sample rate in one buffer
+        let mut rng_copy = self.rng.clone();
         let Some(ctx) = self.ensure_ctx() else { return };
         let now = ctx.current_time();
         let sr = ctx.sample_rate();
-        let buf_len = ((sr as f64) * dur) as u32;
+        let buf_len = (((sr as f64) * dur) as usize).max(1);
 
         if let (Ok(buf), Ok(src), Ok(filter), Ok(ngain)) = (
-            ctx.create_buffer(1, buf_len.max(1), sr),
+            ctx.create_buffer(1, buf_len as u32, sr),
             ctx.create_buffer_source(),
             ctx.create_biquad_filter(),
             ctx.create_gain(),
         ) {
-            let mut channel = vec![0.0f32; buf_len.max(1) as usize];
-            for (i, slot) in channel.iter_mut().enumerate() {
-                *slot = samples[i % samples.len()];
+            let mut channel = Vec::with_capacity(buf_len);
+            let denom = buf_len as f64;
+            for i in 0..buf_len {
+                let env = (1.0 - (i as f64) / denom).powf(1.4) as f32;
+                let crackle = if i % 19 < 3 { 1.4 } else { 0.7 };
+                channel.push((rng_copy.next_f64() as f32 * 2.0 - 1.0) * env * crackle);
             }
             let _ = buf.copy_to_channel(&channel, 0);
             src.set_buffer(Some(&buf));
@@ -106,6 +102,7 @@ impl SoundEngine {
             let _ = osc.start_with_when(now);
             let _ = osc.stop_with_when(now + dur);
         }
+        self.rng = rng_copy;
     }
 
     pub fn play_powerup(&mut self, kind: PowerUpType) {
@@ -255,6 +252,25 @@ impl SoundEngine {
             let _ = gain.connect_with_audio_node(&ctx.destination());
             let _ = osc.start_with_when(t);
             let _ = osc.stop_with_when(t + 0.075);
+        }
+    }
+
+    pub fn play_sudden_death(&mut self) {
+        let vol = self.volume;
+        let Some(ctx) = self.ensure_ctx() else { return };
+        let now = ctx.current_time();
+        for pulse in 0..3 {
+            let t = now + (pulse as f64) * 0.22;
+            let (Ok(osc), Ok(gain)) = (ctx.create_oscillator(), ctx.create_gain()) else { continue };
+            osc.set_type(OscillatorType::Sawtooth);
+            let _ = osc.frequency().set_value_at_time(740.0, t);
+            let _ = osc.frequency().set_value_at_time(554.37, t + 0.09);
+            let _ = gain.gain().set_value_at_time(vol * 0.36, t);
+            let _ = gain.gain().exponential_ramp_to_value_at_time(0.001, t + 0.19);
+            let _ = osc.connect_with_audio_node(&gain);
+            let _ = gain.connect_with_audio_node(&ctx.destination());
+            let _ = osc.start_with_when(t);
+            let _ = osc.stop_with_when(t + 0.20);
         }
     }
 }
