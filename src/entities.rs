@@ -35,6 +35,11 @@ pub struct Player {
 
     pub x: f64,
     pub y: f64,
+    /// Other players' / remote view position (preserves the classic half-tile block walk desync glitch)
+    pub remote_x: f64,
+    pub remote_y: f64,
+    pub desync_active: bool,
+    pub desync_dir: Direction,
     pub direction: Direction,
     pub is_moving: bool,
     pub walk_phase: f64,
@@ -50,6 +55,7 @@ pub struct Player {
     pub death_elapsed: f64,
     pub invuln_timer: f64,
     pub hurt_flash: f64,
+    pub heart_pop_timer: f64,
     pub eliminations: u32,
     pub speech_text: Option<String>,
     pub speech_timer: f64,
@@ -77,6 +83,10 @@ impl Player {
             difficulty: seat.difficulty,
             x: sx as f64,
             y: sy as f64,
+            remote_x: sx as f64,
+            remote_y: sy as f64,
+            desync_active: false,
+            desync_dir: dir,
             direction: dir,
             is_moving: false,
             walk_phase: 0.0,
@@ -90,6 +100,7 @@ impl Player {
             death_elapsed: 0.0,
             invuln_timer: 0.0,
             hurt_flash: 0.0,
+            heart_pop_timer: 0.0,
             eliminations: 0,
             speech_text: None,
             speech_timer: 0.0,
@@ -110,6 +121,30 @@ impl Player {
 
     pub fn tile_y(&self) -> i32 {
         self.y.round() as i32
+    }
+
+    /// Position as seen by other players / bots (advances past blocks during the half-tile walk glitch)
+    pub fn perceived_pos(&self) -> (f64, f64) {
+        if self.desync_active {
+            (self.remote_x, self.remote_y)
+        } else {
+            (self.x, self.y)
+        }
+    }
+
+    pub fn perceived_tile_x(&self) -> i32 {
+        self.perceived_pos().0.round() as i32
+    }
+
+    pub fn perceived_tile_y(&self) -> i32 {
+        self.perceived_pos().1.round() as i32
+    }
+
+    /// Snap other players' view back to the true local position (called on stop walking or taking damage)
+    pub fn reset_desync(&mut self) {
+        self.desync_active = false;
+        self.remote_x = self.x;
+        self.remote_y = self.y;
     }
 
     pub fn collect_powerup(&mut self, kind: PowerUpType) {

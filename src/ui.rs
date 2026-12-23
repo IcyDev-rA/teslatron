@@ -276,12 +276,12 @@ impl App {
             return;
         }
 
-        // Authentic original Java Applet feature: press ENTER in-game to chat & send speech bubbles!
+        // Authentic original Java Applet feature: press ENTER or just start typing to send speech bubbles!
         if self.view == View::InGame && code == "Enter" {
             let is_paused = self.active_match.as_ref().map(|g| g.paused).unwrap_or(false);
             if !is_paused {
                 ev.prevent_default();
-                self.open_inline_chat();
+                self.open_inline_chat(None);
             }
             return;
         }
@@ -304,7 +304,21 @@ impl App {
             )
         {
             ev.prevent_default();
+            self.input.on_key_down(&code);
+            return;
         }
+
+        // Instant type-to-chat for non-control printable keys (e.g. typing "gg!" then Enter)
+        // Focusing the input synchronously without prevent_default lets the browser insert the character once cleanly.
+        if self.view == View::InGame && !ev.ctrl_key() && !ev.meta_key() && !ev.alt_key() {
+            let is_paused = self.active_match.as_ref().map(|g| g.paused).unwrap_or(false);
+            let key = ev.key();
+            if !is_paused && key.chars().count() == 1 && !key.chars().all(|c| c.is_whitespace()) {
+                self.open_inline_chat(None);
+                return;
+            }
+        }
+
         self.input.on_key_down(&code);
     }
 
@@ -322,7 +336,7 @@ impl App {
         }
     }
 
-    fn open_inline_chat(&mut self) {
+    fn open_inline_chat(&mut self, initial_char: Option<&str>) {
         self.inline_chat_open = true;
         self.input.clear();
         if let Some(ref mut g) = self.active_match {
@@ -336,6 +350,9 @@ impl App {
             .get_element_by_id("inline-chat-input")
             .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
         {
+            if let Some(ch) = initial_char {
+                inp.set_value(ch);
+            }
             let _ = inp.focus();
         }
     }
@@ -676,7 +693,7 @@ impl App {
             }
             "open-inline-chat" => {
                 if self.view == View::InGame {
-                    self.open_inline_chat();
+                    self.open_inline_chat(None);
                 }
             }
             "lab-suit" => {

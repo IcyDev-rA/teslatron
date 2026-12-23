@@ -313,25 +313,43 @@ impl Game {
         }
         if self.sudden_death_active {
             self.sudden_death_block_timer -= dt;
-            if self.sudden_death_block_timer <= 0.0
-                && self.sudden_death_index + 18 < self.sudden_death_spiral.len()
-            {
-                self.sudden_death_block_timer = 0.72;
-                let (cx, cy) = self.sudden_death_spiral[self.sudden_death_index];
-                self.sudden_death_index += 1;
-                if self.grid.get(cx, cy) != Tile::Wall {
-                    self.grid.set(cx, cy, Tile::Wall);
-                    self.powerups.retain(|pu| pu.x != cx || pu.y != cy);
-                    self.bombs.retain(|b| b.x != cx || b.y != cy);
-                    for i in 0..self.players.len() {
-                        if self.players[i].alive
-                            && self.players[i].tile_x() == cx
-                            && self.players[i].tile_y() == cy
-                        {
-                            self.players[i].lives = 1;
-                            self.players[i].invuln_timer = 0.0;
-                            self.apply_damage(i, None);
+            if self.sudden_death_block_timer <= 0.0 {
+                // Skip tiles that are already indestructible walls so closing speed stays uniform across all maps
+                while self.sudden_death_index + 18 < self.sudden_death_spiral.len() {
+                    let (cx, cy) = self.sudden_death_spiral[self.sudden_death_index];
+                    self.sudden_death_index += 1;
+                    if self.grid.get(cx, cy) != Tile::Wall {
+                        self.sudden_death_block_timer = 0.72;
+                        self.grid.set(cx, cy, Tile::Wall);
+                        self.powerups.retain(|pu| pu.x != cx || pu.y != cy);
+                        // Refund active_bombs count before removing any crushed bombs so owners never lose bomb capacity
+                        let mut crushed_owners: Vec<u32> = Vec::new();
+                        self.bombs.retain(|b| {
+                            if b.x == cx && b.y == cy {
+                                if !b.exploded {
+                                    crushed_owners.push(b.owner_id);
+                                }
+                                false
+                            } else {
+                                true
+                            }
+                        });
+                        for owner_id in crushed_owners {
+                            if let Some(owner) = self.players.iter_mut().find(|p| p.id == owner_id) {
+                                owner.active_bombs = owner.active_bombs.saturating_sub(1);
+                            }
                         }
+                        for i in 0..self.players.len() {
+                            if self.players[i].alive
+                                && self.players[i].tile_x() == cx
+                                && self.players[i].tile_y() == cy
+                            {
+                                self.players[i].lives = 1;
+                                self.players[i].invuln_timer = 0.0;
+                                self.apply_damage(i, None);
+                            }
+                        }
+                        break;
                     }
                 }
             }
@@ -377,7 +395,7 @@ impl Game {
             }
         }
 
-        // 6. Apply timers, bomb placement, and smooth corner-assisted movement
+        // 6. Apply timers, bomb placement, smooth movement, and classic half-tile block walk desync glitch
         for i in 0..self.players.len() {
             if !self.players[i].alive {
                 continue;
@@ -388,6 +406,9 @@ impl Game {
             if self.players[i].hurt_flash > 0.0 {
                 self.players[i].hurt_flash = (self.players[i].hurt_flash - dt).max(0.0);
             }
+            if self.players[i].heart_pop_timer > 0.0 {
+                self.players[i].heart_pop_timer = (self.players[i].heart_pop_timer - dt).max(0.0);
+            }
 
             let (move_dir, want_bomb) = actions[i];
             if want_bomb {
@@ -395,14 +416,45 @@ impl Game {
             }
 
             if let Some(dir) = move_dir {
+                // Changing direction while desynced resets other players' view back to the glitch origin
+                if self.players[i].desync_active && self.players[i].desync_dir != dir {
+                    self.players[i].reset_desync();
+                }
+
                 self.players[i].direction = dir;
                 let moved = self.move_player_smooth(i, dir, dt);
-                self.players[i].is_moving = moved;
+                let spd_lvl = self.players[i].speed_level as f64;
+
                 if moved {
-                    let spd_lvl = self.players[i].speed_level as f64;
+                    self.players[i].reset_desync();
+                    self.players[i].is_moving = true;
                     self.players[i].walk_phase += dt * (7.0 + spd_lvl * 1.1);
+                } else if self.players[i].desync_active || self.is_half_tile_into_block(i, dir) {
+                    // Classic Teslatron half-tile block glitch:
+                    // Locally stopped on your own screen against the block, while other players' views
+                    // continue dead-reckoning your walk past the block until you stop or take damage.
+                    if !self.players[i].desync_active {
+                        self.players[i].desync_active = true;
+                        self.players[i].desync_dir = dir;
+                        self.players[i].remote_x = self.players[i].x;
+                        self.players[i].remote_y = self.players[i].y;
+                    }
+                    let (dx_i, dy_i) = dir.delta();
+                    let step = self.players[i].speed() * dt;
+                    self.players[i].remote_x = (self.players[i].remote_x + (dx_i as f64) * step)
+                        .clamp(0.0, (GRID_W - 1) as f64);
+                    self.players[i].remote_y = (self.players[i].remote_y + (dy_i as f64) * step)
+                        .clamp(0.0, (GRID_H - 1) as f64);
+                    self.players[i].is_moving = true;
+                    self.players[i].walk_phase += dt * (7.0 + spd_lvl * 1.1);
+                } else {
+                    self.players[i].reset_desync();
+                    self.players[i].is_moving = false;
+                    self.players[i].walk_phase = 0.0;
                 }
             } else {
+                // Stopping movement snaps other players' view right back to where the glitch started
+                self.players[i].reset_desync();
                 self.players[i].is_moving = false;
                 self.players[i].walk_phase = 0.0;
             }
@@ -555,6 +607,42 @@ impl Game {
         (x - prev_x).hypot(y - prev_y) > 0.0005
     }
 
+    /// Returns true when the player is standing on a half-tile offset along the perpendicular axis
+    /// and pushing directly into a solid block (triggering the classic Teslatron walk-desync glitch).
+    fn is_half_tile_into_block(&self, idx: usize, dir: Direction) -> bool {
+        let p = &self.players[idx];
+        let (dx_i, dy_i) = dir.delta();
+        let dx = dx_i as f64;
+        let dy = dy_i as f64;
+
+        let perp_offset = if dx != 0.0 {
+            (p.y - p.y.round()).abs()
+        } else {
+            (p.x - p.x.round()).abs()
+        };
+        if perp_offset < 0.16 {
+            return false;
+        }
+
+        // Probe slightly ahead in the walk direction and verify a block (Tile::Block / Tile::Wall) stops us
+        let probe_x = p.x + dx * 0.08;
+        let probe_y = p.y + dy * 0.08;
+        let r = HITBOX_RADIUS;
+        let tx0 = (probe_x - r + 0.5).floor() as i32;
+        let tx1 = (probe_x + r + 0.5).floor() as i32;
+        let ty0 = (probe_y - r + 0.5).floor() as i32;
+        let ty1 = (probe_y + r + 0.5).floor() as i32;
+
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                if Grid::in_bounds(tx, ty) && matches!(self.grid.get(tx, ty), Tile::Block | Tile::Wall) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub fn try_place_bomb(&mut self, player_idx: usize) -> bool {
         let p = &self.players[player_idx];
         if !p.alive || p.active_bombs >= p.max_bombs {
@@ -589,11 +677,12 @@ impl Game {
             }
             let bx = self.bombs[i].x as f64;
             let by = self.bombs[i].y as f64;
+            // Threshold 0.85 exceeds 0.5 + HITBOX_RADIUS (0.84) so players never snag stepping off their own bomb
             self.bombs[i].pass_through_ids.retain(|&pid| {
                 self.players
                     .iter()
                     .find(|p| p.id == pid)
-                    .map(|p| p.alive && (p.x - bx).abs() < 0.82 && (p.y - by).abs() < 0.82)
+                    .map(|p| p.alive && (p.x - bx).abs() < 0.85 && (p.y - by).abs() < 0.85)
                     .unwrap_or(false)
             });
 
@@ -748,9 +837,12 @@ impl Game {
         if !self.players[victim_idx].alive || self.players[victim_idx].invuln_timer > 0.0 {
             return;
         }
+        // Taking damage immediately snaps other players' view back to the true local position
+        self.players[victim_idx].reset_desync();
         self.players[victim_idx].lives = self.players[victim_idx].lives.saturating_sub(1);
         self.players[victim_idx].invuln_timer = INVULNERABILITY_DURATION;
         self.players[victim_idx].hurt_flash = HURT_ZAP_DURATION;
+        self.players[victim_idx].heart_pop_timer = 0.42;
 
         if self.players[victim_idx].lives == 0 {
             let vx = self.players[victim_idx].x;
@@ -875,7 +967,10 @@ impl Game {
                 .cmp(&self.players[a].lives)
                 .then(self.players[b].eliminations.cmp(&self.players[a].eliminations))
         });
-        if alive.len() >= 2 && self.players[alive[0]].lives == self.players[alive[1]].lives {
+        if alive.len() >= 2
+            && self.players[alive[0]].lives == self.players[alive[1]].lives
+            && self.players[alive[0]].eliminations == self.players[alive[1]].eliminations
+        {
             self.finish_match(None);
         } else {
             self.finish_match(Some(alive[0]));
@@ -1049,7 +1144,10 @@ mod tests {
 
     #[test]
     fn bomb_chain_reaction_detonates_adjacent_bomb() {
-        let seats = demo_seats();
+        let mut seats = demo_seats();
+        for s in &mut seats {
+            s.is_bot = false;
+        }
         let mut game = Game::new(MapId::Standard, &seats, true, false, false, Some(123));
         game.players[0].x = 0.0;
         game.players[0].y = 0.0;
@@ -1067,5 +1165,111 @@ mod tests {
             game.step(1.0 / 60.0, idle, idle);
         }
         assert!(game.bombs.is_empty(), "second bomb should have chain-detonated");
+    }
+
+    #[test]
+    fn half_tile_block_glitch_walks_remotely_and_resets_on_stop_or_damage() {
+        let mut seats = demo_seats();
+        seats[0].is_bot = false;
+        seats[0].local_player_index = Some(0);
+        // Keep opponent bots far away and idle
+        seats.truncate(2);
+        seats[1].is_bot = false;
+        seats[1].local_player_index = Some(1);
+
+        let mut game = Game::new(MapId::Standard, &seats, true, false, false, Some(42));
+        // Clear around (1, 0) and place a destructible block directly ahead at (2, 0) & (2, 1)
+        game.grid.set(1, 0, Tile::Floor);
+        game.grid.set(1, 1, Tile::Floor);
+        game.grid.set(2, 0, Tile::Block);
+        game.grid.set(2, 1, Tile::Block);
+        game.grid.set(3, 0, Tile::Floor);
+
+        // Position player 1 on a half-tile Y offset (0.44) right against the block
+        game.players[0].x = 1.158;
+        game.players[0].y = 0.44;
+        game.players[0].reset_desync();
+        let start_x = game.players[0].x;
+        let start_y = game.players[0].y;
+
+        let walk_right = PlayerInputState {
+            move_dir: Some(Direction::Right),
+            plant_bomb: false,
+        };
+        let idle = PlayerInputState::default();
+
+        // Hold Right for 0.5s: locally stopped on own screen, but other players see player walk past the block!
+        for _ in 0..30 {
+            game.step(1.0 / 60.0, walk_right, idle);
+        }
+        assert!((game.players[0].x - start_x).abs() < 0.01, "local X must stay stopped against block");
+        assert!((game.players[0].y - start_y).abs() < 0.01, "local Y must stay stopped on half-tile");
+        assert!(game.players[0].desync_active, "half-tile block walk glitch should activate");
+        let (rx, _ry) = game.players[0].perceived_pos();
+        assert!(rx > 2.5, "other players should see robot walk past the block (got {rx})");
+
+        // Stop walking: other players' view must immediately reset back to where the glitch started
+        game.step(1.0 / 60.0, idle, idle);
+        assert!(!game.players[0].desync_active);
+        let (rx_reset, ry_reset) = game.players[0].perceived_pos();
+        assert!((rx_reset - start_x).abs() < 0.01);
+        assert!((ry_reset - start_y).abs() < 0.01);
+
+        // Re-trigger glitch, then take damage: must also snap back to glitch origin & start heart pop
+        for _ in 0..30 {
+            game.step(1.0 / 60.0, walk_right, idle);
+        }
+        assert!(game.players[0].desync_active);
+        assert!(game.players[0].perceived_pos().0 > 2.5);
+
+        game.apply_damage(0, Some(999));
+        assert!(!game.players[0].desync_active, "taking damage must reset half-tile glitch");
+        assert!(game.players[0].heart_pop_timer > 0.0, "taking damage should trigger heart shrink pop");
+        let (rx_dmg, ry_dmg) = game.players[0].perceived_pos();
+        assert!((rx_dmg - start_x).abs() < 0.01);
+        assert!((ry_dmg - start_y).abs() < 0.01);
+    }
+
+    #[test]
+    fn sudden_death_crushed_bomb_refunds_active_bomb_slot() {
+        let mut seats = demo_seats();
+        seats[0].is_bot = false;
+        seats[0].local_player_index = Some(0);
+        seats[1].is_bot = false;
+        seats[1].local_player_index = Some(1);
+        seats.truncate(2);
+
+        let mut game = Game::new(MapId::Standard, &seats, false, true, false, Some(99));
+        game.phase = GamePhase::Playing;
+        game.time_remaining = 29.0;
+        // Place bomb on the very first sudden death spiral tile (0, 0)
+        game.players[0].x = 0.0;
+        game.players[0].y = 0.0;
+        assert!(game.try_place_bomb(0));
+        assert_eq!(game.players[0].active_bombs, 1);
+
+        // Move player 0 away so sudden death crushes only the bomb, not the player
+        game.players[0].x = 2.0;
+        game.players[0].y = 0.0;
+        let idle = PlayerInputState::default();
+        game.step(1.0 / 60.0, idle, idle);
+
+        assert_eq!(game.grid.get(0, 0), Tile::Wall);
+        assert!(game.bombs.is_empty());
+        assert_eq!(game.players[0].active_bombs, 0, "crushed bomb must refund active_bombs");
+    }
+
+    #[test]
+    fn time_up_tiebreaker_honors_eliminations() {
+        let mut seats = demo_seats();
+        seats.truncate(2);
+        let mut game = Game::new(MapId::Standard, &seats, true, false, false, Some(7));
+        game.players[0].lives = 2;
+        game.players[0].eliminations = 3;
+        game.players[1].lives = 2;
+        game.players[1].eliminations = 1;
+
+        game.resolve_time_up();
+        assert_eq!(game.winner_id, Some(game.players[0].id));
     }
 }

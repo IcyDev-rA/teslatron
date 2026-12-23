@@ -297,18 +297,20 @@ fn compute_plan(
         return (Some(hunt_dir), false);
     }
 
-    // 5. PATROL TOWARD NEAREST ALIVE OPPONENT
+    // 5. PATROL TOWARD NEAREST ALIVE OPPONENT (uses perceived/remote position so half-tile desync fools opponents!)
     if let Some(opp) = players
         .iter()
         .filter(|p| p.alive && p.id != bot.id)
         .min_by(|a, b| {
-            let da = (a.x - bot.x).hypot(a.y - bot.y);
-            let db = (b.x - bot.x).hypot(b.y - bot.y);
+            let (ax, ay) = a.perceived_pos();
+            let (bx, by) = b.perceived_pos();
+            let da = (ax - bot.x).hypot(ay - bot.y);
+            let db = (bx - bot.x).hypot(by - bot.y);
             da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
         })
     {
-        let ox = opp.tile_x();
-        let oy = opp.tile_y();
+        let ox = opp.perceived_tile_x();
+        let oy = opp.perceived_tile_y();
         let mut best_dir = None;
         let mut best_score = f64::INFINITY;
         for d in Direction::ALL {
@@ -339,8 +341,8 @@ fn has_valuable_target(bot: &Player, x: i32, y: i32, players: &[Player], grid: &
         if !p.alive || p.id == bot.id {
             continue;
         }
-        let px = p.tile_x();
-        let py = p.tile_y();
+        let px = p.perceived_tile_x();
+        let py = p.perceived_tile_y();
         if px == x && (py - y).abs() <= range && clear_line(x, y, px, py, grid) {
             return true;
         }

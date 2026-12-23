@@ -95,9 +95,24 @@ pub fn render_game(canvas: &HtmlCanvasElement, game: &Game, atlas: &SpriteAtlas)
     // 7. Living robots depth-sorted by fine Y
     let mut alive_players: Vec<&Player> = game.players.iter().filter(|p| p.alive).collect();
     alive_players.sort_by(|a, b| a.y.partial_cmp(&b.y).unwrap_or(std::cmp::Ordering::Equal));
-    for p in alive_players {
+    for p in &alive_players {
         let is_winner = game.phase == GamePhase::Finished && game.winner_id == Some(p.id);
         draw_robot(&ctx, p, ts, game.elapsed, is_winner, atlas);
+    }
+
+    // 7b. Classic half-tile block walk desync: show faint phantom where other players / bots see you walking
+    if !game.is_preview_demo {
+        for p in &alive_players {
+            if p.desync_active && (p.remote_x - p.x).hypot(p.remote_y - p.y) > 0.22 {
+                if let Some(set) = atlas.get_robot_set(p.suit.primary) {
+                    let sp = set.walk_frame(p.desync_dir, p.walk_frame());
+                    ctx.save();
+                    ctx.set_global_alpha(0.36);
+                    draw_tall_robot_sprite(&ctx, sp, p.remote_x, p.remote_y, ts);
+                    ctx.restore();
+                }
+            }
+        }
     }
 
     // 8. Authentic electric lightning blast sprites (center cross + directional beams)
@@ -142,9 +157,9 @@ pub fn render_game(canvas: &HtmlCanvasElement, game: &Game, atlas: &SpriteAtlas)
         draw_chat_hint(&ctx, w, h, ts);
     }
 
-    // 11. Top-left glossy 3D floating red hearts
+    // 11. Top-left glossy 3D floating red hearts (with authentic 3-frame shrink pop on damage)
     if let Some(p1) = game.primary_human() {
-        draw_hud_hearts(&ctx, p1.lives, ts, atlas);
+        draw_hud_hearts(&ctx, p1.lives, p1.heart_pop_timer, ts, atlas);
     }
 
     // 12. Top-right bold outlined countdown timer
@@ -427,7 +442,13 @@ fn draw_nameplates(
     ctx.restore();
 }
 
-fn draw_hud_hearts(ctx: &CanvasRenderingContext2d, lives: u8, ts: f64, atlas: &SpriteAtlas) {
+fn draw_hud_hearts(
+    ctx: &CanvasRenderingContext2d,
+    lives: u8,
+    heart_pop_timer: f64,
+    ts: f64,
+    atlas: &SpriteAtlas,
+) {
     let scale = ts / (SPRITE_PX as f64);
     let hw = (atlas.heart_hud.width() as f64) * scale;
     let hh = (atlas.heart_hud.height() as f64) * scale;
@@ -442,6 +463,21 @@ fn draw_hud_hearts(ctx: &CanvasRenderingContext2d, lives: u8, ts: f64, atlas: &S
             hw,
             hh,
         );
+    }
+    // Authentic 3-size shrinking pop animation using graphics.gif's large/medium/small heart sprites
+    if heart_pop_timer > 0.0 {
+        let sprite = if heart_pop_timer > 0.28 {
+            &atlas.heart_hud
+        } else if heart_pop_timer > 0.14 {
+            &atlas.heart_hud_med
+        } else {
+            &atlas.heart_hud_small
+        };
+        let pw = (sprite.width() as f64) * scale;
+        let ph = (sprite.height() as f64) * scale;
+        let slot_x = sx + (lives as f64) * (hw + gap) + (hw - pw) * 0.5;
+        let slot_y = sy + (hh - ph) * 0.5;
+        let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(sprite, slot_x, slot_y, pw, ph);
     }
 }
 
@@ -507,9 +543,73 @@ fn draw_center_banner(
     ctx.restore();
 }
 
+fn wrap_bubble_lines(text: &str, max_chars: usize) -> Vec<String> {
+    if text.chars().count() <= max_chars {
+        return vec![text.to_string()];
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in text.split_whitespace() {
+        let cur_len = cur.chars().count();
+        let word_len = word.chars().count();
+        if cur_len > 0 && cur_len + 1 + word_len > max_chars {
+            lines.push(std::mem::take(&mut cur));
+            if lines.len() >= 2 {
+                break;
+            }
+        }
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        cur.push_str(word);
+    }
+    if !cur.is_empty() && lines.len() < 2 {
+        lines.push(cur);
+    }
+    if lines.is_empty() {
+        lines.push(text.chars().take(max_chars).collect());
+    }
+    lines
+}
+
+fn draw_speech_bubble_path(
+    ctx: &CanvasRenderingContext2d,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    r: f64,
+    tail_x: f64,
+    tail_up: bool,
+) {
+    let tx = tail_x.clamp(x + r + 5.0, x + w - r - 5.0);
+    ctx.begin_path();
+    ctx.move_to(x + r, y);
+    if tail_up {
+        ctx.line_to(tx - 4.0, y);
+        ctx.line_to(tx, y - 7.0);
+        ctx.line_to(tx + 4.0, y);
+    }
+    ctx.line_to(x + w - r, y);
+    let _ = ctx.quadratic_curve_to(x + w, y, x + w, y + r);
+    ctx.line_to(x + w, y + h - r);
+    let _ = ctx.quadratic_curve_to(x + w, y + h, x + w - r, y + h);
+    if !tail_up {
+        ctx.line_to(tx + 4.0, y + h);
+        ctx.line_to(tx, y + h + 7.0);
+        ctx.line_to(tx - 4.0, y + h);
+    }
+    ctx.line_to(x + r, y + h);
+    let _ = ctx.quadratic_curve_to(x, y + h, x, y + h - r);
+    ctx.line_to(x, y + r);
+    let _ = ctx.quadratic_curve_to(x, y, x + r, y);
+    ctx.close_path();
+}
+
 fn draw_speech_bubbles(ctx: &CanvasRenderingContext2d, game: &Game, ts: f64, canvas_w: f64) {
     ctx.save();
-    ctx.set_font(&format!("bold {}px Verdana, Arial, sans-serif", (ts * 0.23).round() as i32));
+    let font_px = (ts * 0.23).round() as i32;
+    ctx.set_font(&format!("bold {font_px}px Verdana, Arial, sans-serif"));
     ctx.set_text_align("center");
     ctx.set_text_baseline("middle");
 
@@ -520,42 +620,45 @@ fn draw_speech_bubbles(ctx: &CanvasRenderingContext2d, game: &Game, ts: f64, can
         let alpha = (p.speech_timer / 0.5).min(1.0);
         ctx.set_global_alpha(alpha);
 
-        let text_w = ctx.measure_text(text).map(|m| m.width()).unwrap_or(40.0);
-        let box_w = (text_w + 18.0).max(38.0);
-        let box_h = (ts * 0.44).round();
+        let lines = wrap_bubble_lines(text, 22);
+        let max_line_w = lines
+            .iter()
+            .map(|l| ctx.measure_text(l).map(|m| m.width()).unwrap_or(40.0))
+            .fold(0.0_f64, f64::max);
+        let line_h = (font_px as f64) + 3.0;
+        let box_w = (max_line_w + 18.0).max(38.0);
+        let box_h = (lines.len() as f64 * line_h + 10.0).max((ts * 0.44).round());
+
         let rx = (p.x + 0.5) * ts;
-        let ry = if p.y < 1.3 {
-            (p.y + 1.36) * ts
+        let tail_up = p.y < 1.3;
+        let ry = if tail_up {
+            (p.y + 1.24) * ts + box_h * 0.5
         } else {
-            (p.y - 0.55) * ts
+            (p.y - 0.34) * ts - box_h * 0.5
         };
         let cx = rx.clamp(box_w / 2.0 + 6.0, canvas_w - box_w / 2.0 - 6.0);
 
         ctx.set_fill_style_str("#ffffff");
         ctx.set_stroke_style_str("#111111");
         ctx.set_line_width(2.0);
-        round_rect(ctx, cx - box_w / 2.0, ry - box_h / 2.0, box_w, box_h, 6.0);
-        ctx.fill();
-        ctx.stroke();
-
-        // Little pointer tail toward the robot
-        let tail_x = rx.clamp(cx - box_w / 2.0 + 10.0, cx + box_w / 2.0 - 10.0);
-        ctx.begin_path();
-        if p.y < 1.3 {
-            ctx.move_to(tail_x - 4.0, ry - box_h / 2.0 + 1.0);
-            ctx.line_to(tail_x, ry - box_h / 2.0 - 6.0);
-            ctx.line_to(tail_x + 4.0, ry - box_h / 2.0 + 1.0);
-        } else {
-            ctx.move_to(tail_x - 4.0, ry + box_h / 2.0 - 1.0);
-            ctx.line_to(tail_x, ry + box_h / 2.0 + 6.0);
-            ctx.line_to(tail_x + 4.0, ry + box_h / 2.0 - 1.0);
-        }
-        ctx.close_path();
+        draw_speech_bubble_path(
+            ctx,
+            cx - box_w / 2.0,
+            ry - box_h / 2.0,
+            box_w,
+            box_h,
+            6.0,
+            rx,
+            tail_up,
+        );
         ctx.fill();
         ctx.stroke();
 
         ctx.set_fill_style_str("#000000");
-        let _ = ctx.fill_text(text, cx, ry + 0.5);
+        let start_y = ry - ((lines.len() as f64 - 1.0) * line_h) * 0.5 + 0.5;
+        for (idx, line) in lines.iter().enumerate() {
+            let _ = ctx.fill_text(line, cx, start_y + (idx as f64) * line_h);
+        }
     }
     ctx.restore();
 }

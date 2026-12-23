@@ -214,8 +214,10 @@ pub struct SpriteAtlas {
     pub pu_boot: [HtmlCanvasElement; 3],
     pub pu_heart: [HtmlCanvasElement; 3],
 
-    // HUD hearts & mini stat icons
+    // HUD hearts (large, medium, small for damage shrink pop) & mini stat icons
     pub heart_hud: HtmlCanvasElement,
+    pub heart_hud_med: HtmlCanvasElement,
+    pub heart_hud_small: HtmlCanvasElement,
     pub mini_bomb: HtmlCanvasElement,
     pub mini_lightning: HtmlCanvasElement,
     pub mini_heart: HtmlCanvasElement,
@@ -281,6 +283,8 @@ impl SpriteAtlas {
         let mini_lightning = graphics.slice_to_canvas(doc, 174, 190, 8, 15, None);
         let mini_heart = graphics.slice_to_canvas(doc, 185, 194, 11, 10, None);
         let heart_hud = graphics.slice_to_canvas(doc, 156, 206, 20, 17, None);
+        let heart_hud_med = graphics.slice_to_canvas(doc, 179, 207, 15, 14, None);
+        let heart_hud_small = graphics.slice_to_canvas(doc, 201, 210, 11, 9, None);
 
         Self {
             graphics,
@@ -301,6 +305,8 @@ impl SpriteAtlas {
             pu_boot,
             pu_heart,
             heart_hud,
+            heart_hud_med,
+            heart_hud_small,
             mini_bomb,
             mini_lightning,
             mini_heart,

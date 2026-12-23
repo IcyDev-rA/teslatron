@@ -120,24 +120,24 @@ impl MapId {
 }
 
 pub fn is_safe_spawn_tile(x: usize, y: usize) -> bool {
-    // Top-left (0,0) L-escape
-    if matches!((x, y), (0, 0) | (1, 0) | (2, 0) | (0, 1) | (0, 2)) {
+    // Top-left (0,0) 3-tile L-escape (matches teslatron.se)
+    if matches!((x, y), (0, 0) | (1, 0) | (0, 1)) {
         return true;
     }
     // Bottom-right (12,10)
-    if matches!((x, y), (12, 10) | (11, 10) | (10, 10) | (12, 9) | (12, 8)) {
+    if matches!((x, y), (12, 10) | (11, 10) | (12, 9)) {
         return true;
     }
     // Bottom-left (0,10)
-    if matches!((x, y), (0, 10) | (1, 10) | (2, 10) | (0, 9) | (0, 8)) {
+    if matches!((x, y), (0, 10) | (1, 10) | (0, 9)) {
         return true;
     }
     // Top-right (12,0)
-    if matches!((x, y), (12, 0) | (11, 0) | (10, 0) | (12, 1) | (12, 2)) {
+    if matches!((x, y), (12, 0) | (11, 0) | (12, 1)) {
         return true;
     }
     // Center (6,6)
-    matches!((x, y), (6, 6) | (6, 5) | (6, 4) | (5, 6) | (7, 6))
+    matches!((x, y), (6, 6) | (6, 5) | (5, 6) | (7, 6))
 }
 
 #[derive(Debug, Clone)]
