@@ -10,7 +10,10 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 use web_sys::{Document, Element, HtmlCanvasElement, Window};
 
-use crate::artwork::{speaker_icon_svg, ROBOT_LOGO_SVG};
+use crate::artwork::{
+    speaker_icon_svg, JAVA_CUP_ICON_SVG, ROBOT_LOGO_SVG, XP_CLOSE_SVG, XP_MAX_SVG, XP_MIN_SVG,
+    XP_RESIZE_GRIP_SVG, XP_START_FLAG_SVG,
+};
 use crate::config::{default_seat_suit, get_rank_tier};
 use crate::game::{Game, GameEvent, MatchConfig, PlayerInputState};
 use crate::input::InputState;
@@ -19,7 +22,7 @@ use crate::renderer::ArenaRenderer;
 use crate::sound::SoundEngine;
 use crate::sprites::SpriteAtlas;
 
-use dom::escape_html;
+use dom::{escape_html, now_time_string};
 use state::{LabDraft, RoomState, RosterItemDom, View};
 
 /// Root single-page application controller managing screens, RAF loop, audio, and match lifecycle.
@@ -49,6 +52,7 @@ pub struct App {
 
     last_frame_ms: f64,
     accumulator: f64,
+    clock_sync_elapsed: f64,
 }
 
 impl App {
@@ -92,6 +96,7 @@ impl App {
             spectator_speed: 1,
             last_frame_ms: now,
             accumulator: 0.0,
+            clock_sync_elapsed: 0.0,
         }));
 
         app.borrow_mut().render_all();
@@ -113,6 +118,9 @@ impl App {
                 speaker_icon_svg(next),
                 if next { "SFX: ON" } else { "SFX: OFF" }
             ));
+        }
+        if let Some(tray_btn) = self.doc.get_element_by_id("xp-tray-sfx-btn") {
+            tray_btn.set_inner_html(speaker_icon_svg(next));
         }
     }
 
@@ -142,6 +150,14 @@ impl App {
     fn tick_frame(&mut self, now_ms: f64) {
         let raw_dt = ((now_ms - self.last_frame_ms) / 1000.0).clamp(0.0, 0.05);
         self.last_frame_ms = now_ms;
+
+        self.clock_sync_elapsed += raw_dt;
+        if self.clock_sync_elapsed >= 15.0 {
+            self.clock_sync_elapsed = 0.0;
+            if let Some(el) = self.doc.get_element_by_id("xp-tray-clock") {
+                el.set_text_content(Some(&now_time_string()));
+            }
+        }
 
         if self.view == View::Lab {
             let prev_step = (self.lab_anim_elapsed * 6.5) as u64;
@@ -428,6 +444,12 @@ impl App {
         } else {
             ""
         };
+        let win_icon = if self.view == View::InGame {
+            JAVA_CUP_ICON_SVG
+        } else {
+            ROBOT_LOGO_SVG
+        };
+        let clock_str = now_time_string();
 
         self.root.set_inner_html(&format!(
             r##"
@@ -435,38 +457,65 @@ impl App {
               <div class="xp-window {in_game_cls}">
                 <div class="xp-titlebar">
                   <div class="xp-title-left">
-                    {logo}
+                    <span class="xp-title-icon">{win_icon}</span>
                     <span class="xp-title-text">{win_title}</span>
                   </div>
                   <div class="xp-title-controls">
-                    <button type="button" class="xp-win-btn" data-action="nav" data-val="title" title="Main Menu">_</button>
-                    <button type="button" class="xp-win-btn" data-action="nav" data-val="lobby" title="Match Lobby">□</button>
-                    <button type="button" class="xp-win-btn close" data-action="win-close" title="Back / Exit Match">×</button>
+                    <button type="button" class="xp-win-btn min" data-action="nav" data-val="title" title="Main Menu" aria-label="Minimize to Main Menu">{min_svg}</button>
+                    <button type="button" class="xp-win-btn max" data-action="nav" data-val="lobby" title="Match Lobby" aria-label="Match Lobby">{max_svg}</button>
+                    <button type="button" class="xp-win-btn close" data-action="win-close" title="Back / Exit Match" aria-label="Close">{close_svg}</button>
                   </div>
                 </div>
 
-                <div class="xp-body" id="xp-body"></div>
+                <div class="xp-window-frame">
+                  <div class="xp-body" id="xp-body"></div>
 
-                <div class="xp-statusbar">
-                  <div class="xp-status-left">
-                    <span>Java Applet Window</span>
-                  </div>
-                  <div class="xp-status-right">
-                    <span class="xp-status-pane">{status_right}</span>
-                    <button type="button" class="xp-sfx-btn" id="xp-sfx-btn" data-action="toggle-sfx" title="Toggle Retro Web Audio SFX">
-                      {spk} <span>{sfx_lbl}</span>
-                    </button>
+                  <div class="xp-statusbar">
+                    <div class="xp-status-left">
+                      <span class="xp-status-applet">Java Applet Window</span>
+                    </div>
+                    <div class="xp-status-sep" aria-hidden="true"></div>
+                    <div class="xp-status-right">
+                      <span class="xp-status-pane">{status_right}</span>
+                      <button type="button" class="xp-sfx-btn" id="xp-sfx-btn" data-action="toggle-sfx" title="Toggle Retro Web Audio SFX">
+                        {spk} <span>{sfx_lbl}</span>
+                      </button>
+                      <span class="xp-resize-grip" aria-hidden="true">{grip_svg}</span>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
+
+            <div class="xp-taskbar" role="region" aria-label="Windows XP Taskbar">
+              <button type="button" class="xp-start-btn" data-action="nav" data-val="title" title="Return to Title Screen">
+                {start_flag}
+                <span class="xp-start-label">start</span>
+              </button>
+              <div class="xp-task-strip">
+                <button type="button" class="xp-task-btn active" data-action="nav" data-val="lobby" title="Active Window">
+                  <span class="xp-task-icon">{win_icon}</span>
+                  <span class="xp-task-title">{win_title}</span>
+                </button>
+              </div>
+              <div class="xp-tray">
+                <button type="button" class="xp-tray-sfx" id="xp-tray-sfx-btn" data-action="toggle-sfx" title="Toggle Volume (M)">{spk}</button>
+                <span class="xp-tray-clock" id="xp-tray-clock">{clock_str}</span>
+              </div>
+            </div>
             "##,
             in_game_cls = in_game_cls,
-            logo = ROBOT_LOGO_SVG,
+            win_icon = win_icon,
             win_title = escape_html(&win_title),
+            min_svg = XP_MIN_SVG,
+            max_svg = XP_MAX_SVG,
+            close_svg = XP_CLOSE_SVG,
             spk = speaker_icon_svg(sound_on),
             sfx_lbl = if sound_on { "SFX: ON" } else { "SFX: OFF" },
             status_right = escape_html(&status_right),
+            grip_svg = XP_RESIZE_GRIP_SVG,
+            start_flag = XP_START_FLAG_SVG,
+            clock_str = escape_html(&clock_str),
         ));
 
         let body = self.doc.get_element_by_id("xp-body").unwrap();

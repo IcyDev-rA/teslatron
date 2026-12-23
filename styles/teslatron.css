@@ -1,26 +1,32 @@
 /**
- * Teslatron — Authentic Early-2000s Ninja Games Java Applet & Windows XP Theme
- * Zero modern glassmorphism, zero soft drop-shadows, zero rounded pills:
- * crisp 0px pixel borders, classic 3D Win32 / Java AWT raised & sunken bevels,
- * exact #6a877e sage applet canvas, and authentic XP Luna window chrome.
+ * Teslatron — Authentic Early-2000s Ninja Games Java Applet & 1:1 Windows XP Luna Theme
+ * Pixel-accurate Windows XP Luna Blue (luna.msstyles) window chrome, radial glossy caption
+ * buttons, sculpted 3-layer frame, dotted resize grip, orange-hover Luna controls, XP taskbar,
+ * and exact #6a877e sage Java Applet canvas.
  */
 
 :root {
-  --desktop-blue: #3a6ea5;
+  --desktop-blue: #2f65a8;
   --applet-sage: #6a877e;
   --applet-sage-hi: #8faea4;
   --applet-sage-lo: #3f524c;
   --win-face: #ece9d8;
+  --win-face-alt: #f5f3ea;
   --win-cream: #fef6e3;
   --win-hi: #ffffff;
   --win-mid: #aca899;
   --win-lo: #716f64;
   --win-dark: #404040;
   --xp-border: #003c9d;
+  --xp-btn-border: #003c74;
+  --xp-input-border: #7f9db9;
+  --xp-hover-orange: #f8b330;
   --panel-header-bg: #3b5950;
   --action-red: #b52400;
   --font-ui: Tahoma, "MS Sans Serif", Verdana, Arial, sans-serif;
+  --font-xp-title: "Trebuchet MS", Tahoma, Verdana, sans-serif;
   --stage-pad: clamp(4px, 1.2vmin, 14px);
+  --taskbar-h: 30px;
   --ingame-sidebar-w: clamp(138px, 13.5vw, 210px);
 }
 
@@ -35,7 +41,8 @@
 html,
 body {
   min-height: 100%;
-  background: var(--desktop-blue);
+  background: radial-gradient(ellipse at 50% 18%, #4d85c4 0%, #3a6ea5 52%, #245189 100%);
+  background-attachment: fixed;
   color: #000000;
   font-family: var(--font-ui);
   font-size: clamp(11px, 0.78vw + 2px, 13px);
@@ -59,28 +66,82 @@ canvas {
   image-rendering: crisp-edges;
 }
 
+/* Authentic Windows XP Luna Blue Scrollbars */
+::-webkit-scrollbar {
+  width: 15px;
+  height: 15px;
+}
+
+::-webkit-scrollbar-track {
+  background: linear-gradient(90deg, #edece5 0%, #f7f6f1 100%);
+  border-left: 1px solid #d5d2c5;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, #dce8fe 0%, #bfd6fb 48%, #a6c4f8 100%);
+  border: 1px solid #7ca3de;
+  border-radius: 2px;
+  box-shadow: inset 1px 1px 0 #ffffff;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(90deg, #e7f0ff 0%, #cbe0fe 48%, #b3cffb 100%);
+  border-color: #5b8ad6;
+}
+
+/* Authentic Windows XP Luna Checkbox */
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 13px;
+  height: 13px;
+  border: 1px solid #1c5180;
+  border-radius: 0;
+  background: linear-gradient(135deg, #dcdcd6 0%, #ffffff 72%);
+  box-shadow: inset 1px 1px 1px rgba(0, 0, 0, 0.12);
+  display: inline-grid;
+  place-content: center;
+  vertical-align: middle;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+input[type="checkbox"]:hover {
+  box-shadow: inset 0 0 0 2px var(--xp-hover-orange);
+}
+
+input[type="checkbox"]:checked::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 5.2 L4.1 7.8 L8.8 2.1' fill='none' stroke='%2321a121' stroke-width='2.1' stroke-linecap='square'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
 /* ============================================================================
-   WINDOWS XP LUNA APPLET WINDOW CHROME (EXACT MATCH TO ORIGINAL SCREENSHOT)
+   1:1 WINDOWS XP LUNA APPLET WINDOW CHROME (EXACT luna.msstyles SPEC)
    ============================================================================ */
 
 .desktop-stage {
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--taskbar-h));
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: var(--stage-pad);
+  padding-bottom: calc(var(--stage-pad) + var(--taskbar-h));
 }
 
 .xp-window {
   width: min(1120px, calc(100vw - 2 * var(--stage-pad)));
   max-width: 100%;
-  background: var(--applet-sage);
-  border: 3px solid #0046c7;
-  border-top-width: 2px;
-  border-radius: 7px 7px 0 0;
-  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.32);
+  background: #0054e3;
+  border: 1px solid #001c70;
+  border-radius: 8px 8px 0 0;
+  box-shadow:
+    0 7px 24px rgba(0, 12, 44, 0.48),
+    0 2px 5px rgba(0, 0, 0, 0.34);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -89,27 +150,45 @@ canvas {
 .xp-window.in-game-mode {
   width: auto;
   max-width: calc(100vw - 2 * var(--stage-pad));
-  max-height: calc(100dvh - 2 * var(--stage-pad));
+  max-height: calc(100dvh - var(--taskbar-h) - 2 * var(--stage-pad));
 }
 
 .xp-titlebar {
-  height: 28px;
+  height: 30px;
   flex-shrink: 0;
+  position: relative;
   background: linear-gradient(
     180deg,
-    #3d95ff 0%,
-    #0a61ef 14%,
-    #0054e3 52%,
-    #0044c9 86%,
-    #1c67e8 100%
+    #0058ee 0%,
+    #3d95ff 6%,
+    #2884ff 14%,
+    #0059ee 25%,
+    #0054e5 52%,
+    #0044c9 78%,
+    #003bb8 89%,
+    #0651dd 96%,
+    #0035aa 100%
   );
-  padding: 0 5px 0 6px;
+  box-shadow:
+    inset 0 1px 0 rgba(164, 214, 255, 0.72),
+    inset 2px 0 2px rgba(72, 152, 255, 0.55),
+    inset -2px 0 2px rgba(0, 28, 112, 0.55);
+  padding: 0 5px 0 7px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   user-select: none;
-  border-bottom: 1px solid #002e8a;
+}
+
+.xp-titlebar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 36px 14px at 14px 3px, rgba(160, 214, 255, 0.5), transparent 72%),
+    radial-gradient(ellipse 36px 14px at calc(100% - 14px) 3px, rgba(160, 214, 255, 0.38), transparent 72%);
 }
 
 .xp-title-left {
@@ -117,16 +196,30 @@ canvas {
   align-items: center;
   gap: 5px;
   color: #ffffff;
-  font-size: 12px;
+  font-family: var(--font-xp-title);
+  font-size: 13px;
   font-weight: 700;
-  text-shadow: 1px 1px 0 #082975;
+  letter-spacing: 0.1px;
+  text-shadow: 1px 1px 0 #0a1883;
   min-width: 0;
+  position: relative;
+  z-index: 1;
 }
 
-.xp-title-left svg {
+.xp-title-icon {
   width: 16px;
   height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
+  filter: drop-shadow(1px 1px 0 rgba(0, 18, 84, 0.55));
+}
+
+.xp-title-icon svg {
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 
 .xp-title-text {
@@ -140,6 +233,8 @@ canvas {
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
+  position: relative;
+  z-index: 1;
 }
 
 .xp-win-btn {
@@ -147,38 +242,123 @@ canvas {
   height: 21px;
   border-radius: 3px;
   border: 1px solid #ffffff;
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
-  background: linear-gradient(180deg, #5ca0ff 0%, #1665e8 55%, #0c4cc9 100%);
+  box-shadow:
+    0 0 0 1px rgba(0, 26, 102, 0.56),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.68),
+    inset -1px -1px 2px rgba(0, 28, 114, 0.52);
+  background: radial-gradient(
+    circle at 22% 18%,
+    #b6ddff 0%,
+    #4c95ff 28%,
+    #1660e6 68%,
+    #0a3ec2 100%
+  );
   color: #ffffff;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
+  overflow: hidden;
+}
+
+.xp-win-btn svg {
+  width: 19px;
+  height: 19px;
+  display: block;
+  pointer-events: none;
 }
 
 .xp-win-btn:hover {
-  background: linear-gradient(180deg, #7cb4ff 0%, #2b78f5 55%, #1659db 100%);
+  background: radial-gradient(
+    circle at 22% 18%,
+    #dcf1ff 0%,
+    #6eb0ff 28%,
+    #2573f6 68%,
+    #104ed6 100%
+  );
+  box-shadow:
+    0 0 0 1px rgba(0, 32, 120, 0.6),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.85),
+    inset -1px -1px 2px rgba(0, 34, 130, 0.45);
 }
 
 .xp-win-btn:active {
-  padding: 1px 0 0 1px;
+  background: radial-gradient(
+    circle at 78% 82%,
+    #3d82f2 0%,
+    #0d45c4 62%,
+    #072b92 100%
+  );
+  box-shadow:
+    0 0 0 1px rgba(0, 22, 92, 0.72),
+    inset 1px 1px 2px rgba(0, 14, 68, 0.75);
+}
+
+.xp-win-btn:active svg {
+  transform: translate(0.5px, 0.5px);
 }
 
 .xp-win-btn.close {
-  background: linear-gradient(180deg, #f37b63 0%, #db3b24 55%, #b5200e 100%);
+  background: radial-gradient(
+    circle at 22% 18%,
+    #ffcdc2 0%,
+    #ee6b4e 28%,
+    #d2351b 68%,
+    #a51907 100%
+  );
+  box-shadow:
+    0 0 0 1px rgba(96, 12, 4, 0.6),
+    inset 1px 1px 1px rgba(255, 228, 220, 0.72),
+    inset -1px -1px 2px rgba(112, 12, 4, 0.55);
 }
 
 .xp-win-btn.close:hover {
-  background: linear-gradient(180deg, #ff927d 0%, #ea4c35 55%, #c72814 100%);
+  background: radial-gradient(
+    circle at 22% 18%,
+    #ffe3dc 0%,
+    #f98166 28%,
+    #e24429 68%,
+    #bc220d 100%
+  );
+}
+
+.xp-win-btn.close:active {
+  background: radial-gradient(
+    circle at 78% 82%,
+    #dc4c32 0%,
+    #a81d0a 62%,
+    #7e1104 100%
+  );
+  box-shadow:
+    0 0 0 1px rgba(84, 8, 2, 0.75),
+    inset 1px 1px 2px rgba(72, 6, 0, 0.75);
+}
+
+/* Sculpted 3-layer XP Luna left / right / bottom blue window frame */
+.xp-window-frame {
+  padding: 0 3px 3px 3px;
+  background: linear-gradient(
+    90deg,
+    #1c70f3 0px,
+    #0051dc 1px,
+    #0042c7 3px,
+    #0046c7 calc(100% - 3px),
+    #003bb8 calc(100% - 2px),
+    #002b96 100%
+  );
+  box-shadow: inset 0 -1px 0 #002b96, inset 0 -2px 0 #0046c7;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 
 .xp-body {
   background: var(--applet-sage);
+  border-top: 1px solid #00237a;
   position: relative;
-  min-height: min(560px, calc(100dvh - 84px));
+  min-height: min(560px, calc(100dvh - var(--taskbar-h) - 92px));
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -190,16 +370,16 @@ canvas {
 }
 
 .xp-statusbar {
-  min-height: 24px;
+  min-height: 23px;
   flex-shrink: 0;
-  background: var(--win-face);
-  border-top: 1px solid var(--win-mid);
-  box-shadow: inset 0 1px 0 var(--win-hi);
-  padding: 2px 6px;
+  background: linear-gradient(180deg, #f3f1e6 0%, #ece9d8 52%, #e2dec9 100%);
+  border-top: 1px solid #aba695;
+  box-shadow: inset 0 1px 0 #ffffff;
+  padding: 2px 4px 2px 6px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   font-size: 11px;
   color: #000000;
   min-width: 0;
@@ -208,9 +388,20 @@ canvas {
 .xp-status-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+.xp-status-applet {
+  color: #000000;
+}
+
+.xp-status-sep {
+  width: 2px;
+  height: 15px;
+  background: linear-gradient(90deg, #cbc6b5 0 1px, #ffffff 1px 2px);
+  flex-shrink: 0;
 }
 
 .xp-status-right {
@@ -223,21 +414,29 @@ canvas {
 }
 
 .xp-status-pane {
-  border: 1px solid;
-  border-color: var(--win-mid) var(--win-hi) var(--win-hi) var(--win-mid);
-  padding: 1px 6px;
-  background: var(--win-face);
+  padding: 0 4px;
+  color: #201e19;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.xp-resize-grip {
+  display: inline-flex;
+  align-items: flex-end;
+  align-self: flex-end;
+  margin: 0 -2px -1px 0;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
 .xp-sfx-btn {
-  background: var(--win-face);
+  background: linear-gradient(180deg, #ffffff 0%, #f4f3ee 50%, #e7e4d8 82%, #d6d2c3 100%);
   color: #000000;
-  border: 2px solid;
-  border-color: var(--win-hi) var(--win-dark) var(--win-dark) var(--win-hi);
+  border: 1px solid var(--xp-btn-border);
+  border-radius: 3px;
+  box-shadow: inset 0 -1px 1px rgba(170, 163, 140, 0.55);
   padding: 0 6px;
   height: 18px;
   font-size: 10px;
@@ -249,21 +448,203 @@ canvas {
   white-space: nowrap;
 }
 
+.xp-sfx-btn:hover {
+  box-shadow: inset 0 0 0 2px var(--xp-hover-orange);
+}
+
 .xp-sfx-btn:active {
-  border-color: var(--win-dark) var(--win-hi) var(--win-hi) var(--win-dark);
-  padding: 1px 5px 0 7px;
+  background: linear-gradient(180deg, #dad7ca 0%, #e6e4da 55%, #efeee7 100%);
+  box-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.22);
 }
 
 /* ============================================================================
-   CLASSIC 2000s WIN32 / JAVA AWT 3D BEVELED BUTTONS & SUNKEN INPUTS
+   1:1 WINDOWS XP LUNA TASKBAR (GREEN START BUTTON + ACTIVE TAB + BLUE TRAY)
+   ============================================================================ */
+
+.xp-taskbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--taskbar-h);
+  z-index: 40;
+  display: flex;
+  align-items: stretch;
+  background: linear-gradient(
+    180deg,
+    #3168d5 0%,
+    #4993e6 9%,
+    #2258d7 18%,
+    #245edb 88%,
+    #1941a5 100%
+  );
+  border-top: 1px solid #3c81f0;
+  user-select: none;
+}
+
+.xp-start-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 16px 0 9px;
+  border: none;
+  border-radius: 0 11px 11px 0;
+  background: linear-gradient(
+    180deg,
+    #68cc64 0%,
+    #42ab40 12%,
+    #379935 54%,
+    #2a8128 88%,
+    #226d21 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    inset -2px 0 3px rgba(0, 52, 0, 0.45),
+    1px 0 3px rgba(0, 16, 68, 0.45);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.xp-start-btn:hover {
+  background: linear-gradient(
+    180deg,
+    #7bd877 0%,
+    #4fbe4d 12%,
+    #41aa3f 54%,
+    #319130 88%,
+    #287b27 100%
+  );
+}
+
+.xp-start-btn:active {
+  background: linear-gradient(
+    180deg,
+    #287b26 0%,
+    #328e30 45%,
+    #3ca23a 100%
+  );
+  box-shadow: inset 1px 1px 3px rgba(0, 42, 0, 0.65);
+}
+
+.xp-start-label {
+  font-family: var(--font-xp-title);
+  font-size: 14px;
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: 0.35px;
+  color: #ffffff;
+  text-shadow: 1px 1px 1px #134a12;
+  line-height: 1;
+}
+
+.xp-task-strip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 3px 8px;
+  gap: 4px;
+}
+
+.xp-task-btn {
+  height: 24px;
+  max-width: 230px;
+  min-width: 110px;
+  padding: 0 9px 0 6px;
+  border-radius: 3px;
+  border: 1px solid #163d9c;
+  background: linear-gradient(180deg, #3c81f3 0%, #2a6ae4 45%, #245fd6 100%);
+  color: #ffffff;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  text-shadow: 1px 1px 0 rgba(0, 18, 72, 0.5);
+}
+
+.xp-task-btn.active {
+  background: linear-gradient(180deg, #1641a6 0%, #1c4ec2 45%, #2057cf 100%);
+  border-color: #0e2c7c;
+  box-shadow:
+    inset 1px 1px 2px rgba(0, 14, 60, 0.65),
+    inset -1px -1px 0 rgba(128, 178, 255, 0.22);
+}
+
+.xp-task-icon {
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.xp-task-icon svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.xp-task-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xp-tray {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px 0 9px;
+  background: linear-gradient(
+    180deg,
+    #1799ee 0%,
+    #25b7fc 9%,
+    #108de6 18%,
+    #0d7ed7 88%,
+    #0a67b8 100%
+  );
+  border-left: 1px solid #0b519c;
+  box-shadow: inset 1px 0 0 rgba(132, 222, 255, 0.45);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.xp-tray-sfx {
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(1px 1px 0 rgba(0, 32, 82, 0.55));
+}
+
+.xp-tray-sfx:hover {
+  filter: brightness(1.18) drop-shadow(1px 1px 0 rgba(0, 32, 82, 0.55));
+}
+
+.xp-tray-clock {
+  font-size: 11px;
+  color: #ffffff;
+  text-shadow: 1px 1px 0 rgba(0, 36, 92, 0.55);
+  white-space: nowrap;
+}
+
+/* ============================================================================
+   1:1 WINDOWS XP LUNA PUSHBUTTONS, ARCADE ACTIONS & STEEL-BLUE INPUTS
    ============================================================================ */
 
 .btn-arcade-primary {
-  background: #b52400;
+  background: linear-gradient(180deg, #d63a14 0%, #b52400 55%, #961c00 100%);
   color: #ffffff;
-  border: 2px solid;
-  border-color: #ff8c66 #4d0d00 #4d0d00 #ff8c66;
-  outline: 1px solid #000000;
+  border: 1px solid #4a0c00;
+  border-radius: 3px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 194, 170, 0.65),
+    inset 0 -1px 2px rgba(74, 12, 0, 0.55);
   padding: 7px 14px;
   font-size: 12px;
   font-weight: 700;
@@ -275,27 +656,34 @@ canvas {
 }
 
 .btn-arcade-primary:hover:not(:disabled) {
-  background: #cc2b04;
+  background: linear-gradient(180deg, #e5431c 0%, #c72903 55%, #a82000 100%);
+  box-shadow:
+    inset 0 0 0 2px #ffb84d,
+    inset 0 -1px 2px rgba(74, 12, 0, 0.45);
 }
 
 .btn-arcade-primary:active:not(:disabled) {
-  border-color: #4d0d00 #ff8c66 #ff8c66 #4d0d00;
+  background: linear-gradient(180deg, #961c00 0%, #b52400 100%);
+  box-shadow: inset 1px 1px 2px rgba(48, 6, 0, 0.65);
   padding: 8px 13px 6px 15px;
 }
 
 .btn-arcade-primary:disabled {
-  background: #8c7b74;
-  border-color: #b5a8a3 #4f4642 #4f4642 #b5a8a3;
-  color: #dcd6d3;
+  background: #a0958f;
+  border-color: #6b635e;
+  box-shadow: none;
+  color: #ebe6e3;
   cursor: not-allowed;
 }
 
 .btn-arcade-green {
-  background: #1c7c32;
+  background: linear-gradient(180deg, #2ca347 0%, #1c7c32 55%, #136124 100%);
   color: #ffffff;
-  border: 2px solid;
-  border-color: #6ce085 #0a3814 #0a3814 #6ce085;
-  outline: 1px solid #000000;
+  border: 1px solid #093612;
+  border-radius: 3px;
+  box-shadow:
+    inset 0 1px 0 rgba(164, 244, 180, 0.6),
+    inset 0 -1px 2px rgba(8, 48, 16, 0.5);
   padding: 7px 14px;
   font-size: 12px;
   font-weight: 700;
@@ -307,20 +695,24 @@ canvas {
 }
 
 .btn-arcade-green:hover {
-  background: #22913b;
+  background: linear-gradient(180deg, #34b451 0%, #22913b 55%, #18722c 100%);
+  box-shadow: inset 0 0 0 2px #ffd06b;
 }
 
 .btn-arcade-green:active {
-  border-color: #0a3814 #6ce085 #6ce085 #0a3814;
+  background: linear-gradient(180deg, #136124 0%, #1c7c32 100%);
+  box-shadow: inset 1px 1px 2px rgba(6, 36, 12, 0.65);
   padding: 8px 13px 6px 15px;
 }
 
 .btn-arcade-secondary {
-  background: var(--win-face);
+  background: linear-gradient(180deg, #ffffff 0%, #f5f4ef 48%, #e9e7de 78%, #d6d3c5 100%);
   color: #000000;
-  border: 2px solid;
-  border-color: var(--win-hi) var(--win-dark) var(--win-dark) var(--win-hi);
-  outline: 1px solid #000000;
+  border: 1px solid var(--xp-btn-border);
+  border-radius: 3px;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    inset 0 -2px 2px rgba(176, 169, 146, 0.5);
   padding: 6px 12px;
   font-size: 11.5px;
   font-weight: 700;
@@ -331,31 +723,35 @@ canvas {
 }
 
 .btn-arcade-secondary:hover {
-  background: #f5f2e6;
+  box-shadow:
+    inset 0 0 0 2px var(--xp-hover-orange),
+    inset 0 0 4px #fce09b;
 }
 
 .btn-arcade-secondary:active {
-  border-color: var(--win-dark) var(--win-hi) var(--win-hi) var(--win-dark);
+  background: linear-gradient(180deg, #dcd9cc 0%, #e5e3d9 48%, #efeee7 100%);
+  box-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.22);
   padding: 7px 11px 5px 13px;
 }
 
 .btn-mini {
-  background: var(--win-face);
+  background: linear-gradient(180deg, #ffffff 0%, #f5f4ef 48%, #e8e6dd 78%, #d6d3c5 100%);
   color: #000000;
-  border: 2px solid;
-  border-color: var(--win-hi) var(--win-dark) var(--win-dark) var(--win-hi);
+  border: 1px solid var(--xp-btn-border);
+  border-radius: 3px;
+  box-shadow: inset 0 -1px 2px rgba(176, 169, 146, 0.5);
   padding: 2px 8px;
   font-size: 11px;
   font-weight: 700;
 }
 
 .btn-mini:hover {
-  background: #f5f2e6;
+  box-shadow: inset 0 0 0 2px var(--xp-hover-orange);
 }
 
 .btn-mini:active {
-  border-color: var(--win-dark) var(--win-hi) var(--win-hi) var(--win-dark);
-  padding: 3px 7px 1px 9px;
+  background: linear-gradient(180deg, #dcd9cc 0%, #e5e3d9 52%, #efeee7 100%);
+  box-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.22);
 }
 
 .btn-mini.danger {
@@ -365,18 +761,21 @@ canvas {
 .text-input {
   width: 100%;
   padding: 4px 6px;
-  border: 2px solid;
-  border-color: var(--win-dark) var(--win-hi) var(--win-hi) var(--win-dark);
+  border: 1px solid var(--xp-input-border);
   background: #ffffff;
   color: #000000;
   font-family: var(--font-ui);
   font-size: 11.5px;
   border-radius: 0;
+  box-shadow: inset 1px 1px 1px rgba(0, 0, 0, 0.08);
 }
 
 .text-input:focus {
-  outline: 1px dotted #000000;
-  outline-offset: -3px;
+  border-color: #316ac5;
+  box-shadow:
+    inset 1px 1px 1px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(49, 106, 197, 0.35);
+  outline: none;
 }
 
 /* ============================================================================
@@ -560,7 +959,7 @@ canvas {
 }
 
 .title-demo-canvas {
-  width: min(100%, calc((100dvh - 224px) * 13 / 11));
+  width: min(100%, calc((100dvh - var(--taskbar-h) - 228px) * 13 / 11));
   max-width: 780px;
   height: auto;
   aspect-ratio: 13 / 11;
@@ -702,21 +1101,23 @@ canvas {
 .seg-btn {
   flex: 1;
   padding: 3px 6px;
-  background: var(--win-face);
-  border: 2px solid;
-  border-color: var(--win-hi) var(--win-dark) var(--win-dark) var(--win-hi);
+  background: linear-gradient(180deg, #ffffff 0%, #f5f4ef 48%, #e8e6dd 78%, #d6d3c5 100%);
+  border: 1px solid var(--xp-btn-border);
+  border-radius: 3px;
+  box-shadow: inset 0 -1px 2px rgba(176, 169, 146, 0.5);
   font-size: 11px;
   font-weight: 700;
   color: #000000;
 }
 
 .seg-btn:hover {
-  background: #f5f2e6;
+  box-shadow: inset 0 0 0 2px var(--xp-hover-orange);
 }
 
 .seg-btn.selected {
-  background: #b52400;
-  border-color: #4d0d00 #ff8c66 #ff8c66 #4d0d00;
+  background: linear-gradient(180deg, #cf3510 0%, #b52400 58%, #951b00 100%);
+  border-color: #4a0c00;
+  box-shadow: inset 1px 1px 2px rgba(56, 8, 0, 0.45);
   color: #ffffff;
 }
 
@@ -908,9 +1309,10 @@ canvas {
 }
 
 .map-card-btn {
-  background: var(--win-face);
-  border: 2px solid;
-  border-color: var(--win-hi) var(--win-dark) var(--win-dark) var(--win-hi);
+  background: linear-gradient(180deg, #ffffff 0%, #f5f4ef 55%, #e5e2d6 100%);
+  border: 1px solid var(--xp-btn-border);
+  border-radius: 3px;
+  box-shadow: inset 0 -1px 2px rgba(176, 169, 146, 0.45);
   padding: 3px;
   display: flex;
   flex-direction: column;
@@ -920,13 +1322,13 @@ canvas {
 }
 
 .map-card-btn:hover {
-  background: #f5f2e6;
+  box-shadow: inset 0 0 0 2px var(--xp-hover-orange);
 }
 
 .map-card-btn.selected {
   background: #fff2c2;
-  border-color: #b52400;
-  outline: 1px solid #000000;
+  border: 2px solid #b52400;
+  padding: 2px;
 }
 
 .map-card-btn.my-vote {
@@ -1335,7 +1737,7 @@ canvas {
 
 .ingame-sidebar {
   width: var(--ingame-sidebar-w);
-  max-height: calc(100dvh - 82px);
+  max-height: calc(100dvh - var(--taskbar-h) - 86px);
   overflow-y: auto;
   scrollbar-width: thin;
   display: flex;
@@ -1442,8 +1844,8 @@ canvas {
   display: block;
   width: min(
     1287px,
-    calc(100vw - var(--ingame-sidebar-w) - 2 * var(--stage-pad) - 30px),
-    calc((100dvh - 2 * var(--stage-pad) - 68px) * 13 / 11)
+    calc(100vw - var(--ingame-sidebar-w) - 2 * var(--stage-pad) - 34px),
+    calc((100dvh - var(--taskbar-h) - 2 * var(--stage-pad) - 74px) * 13 / 11)
   );
   height: auto;
   aspect-ratio: 13 / 11;
@@ -1481,14 +1883,18 @@ canvas {
   flex: 1;
   min-width: 0;
   background: #ffffff;
-  border: 2px solid;
-  border-color: var(--win-dark) var(--win-hi) var(--win-hi) var(--win-dark);
+  border: 1px solid var(--xp-input-border);
+  box-shadow: inset 1px 1px 1px rgba(0, 0, 0, 0.08);
   color: #000000;
   font-family: var(--font-ui);
   font-size: 11.5px;
   font-weight: 700;
   padding: 2px 5px;
   outline: none;
+}
+
+.inline-chat-input:focus {
+  border-color: #316ac5;
 }
 
 .spectator-bar {
@@ -1705,7 +2111,19 @@ canvas {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .xp-status-pane {
+  .xp-status-pane,
+  .xp-status-sep {
+    display: none;
+  }
+}
+
+/* Collapse XP taskbar on narrow mobile or very short viewports so the arena keeps max space */
+@media (max-width: 640px), (max-height: 580px) {
+  :root {
+    --taskbar-h: 0px;
+  }
+
+  .xp-taskbar {
     display: none;
   }
 }
