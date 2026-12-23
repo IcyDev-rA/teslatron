@@ -141,18 +141,6 @@ impl App {
             )
         {
             ev.prevent_default();
-            self.input.on_key_down(&code);
-            return;
-        }
-
-        // Instant type-to-chat for non-control printable keys (browser inserts the key once cleanly)
-        if self.view == View::InGame && !ev.ctrl_key() && !ev.meta_key() && !ev.alt_key() {
-            let is_paused = self.active_match.as_ref().map(|g| g.paused).unwrap_or(false);
-            let key = ev.key();
-            if !is_paused && key.chars().count() == 1 && !key.chars().all(|c| c.is_whitespace()) {
-                self.open_inline_chat();
-                return;
-            }
         }
 
         self.input.on_key_down(&code);

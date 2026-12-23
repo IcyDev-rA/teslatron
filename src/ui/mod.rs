@@ -247,6 +247,13 @@ impl App {
         };
         self.active_match = Some(Game::from_config(config, &self.room.seats));
         self.view = View::InGame;
+        if let Some(el) = self
+            .doc
+            .active_element()
+            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = el.blur();
+        }
         if let Some(body) = self.doc.body() {
             let _ = body.class_list().add_1("in-match");
         }
@@ -313,7 +320,7 @@ impl App {
                 "Game".to_string(),
                 "Teslatron | Game",
                 format!(
-                    "{} · Arrows/Space · ENTER chat · P pause",
+                    "{} · Arrows/WASD · Space bomb · ENTER chat · P pause",
                     self.room.map_id.name()
                 ),
             ),

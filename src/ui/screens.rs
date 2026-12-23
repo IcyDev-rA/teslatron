@@ -157,7 +157,11 @@ impl App {
                     ((seat.suit.primary[2] as f32) * 0.58) as u8,
                 );
                 let base_role = if seat.is_host {
-                    "You · Host (Arrows + Space)"
+                    if has_p2 {
+                        "You · Host (Arrows + Space)"
+                    } else {
+                        "You · Host (Arrows/WASD + Space)"
+                    }
                 } else if seat.local_player_index == Some(1) {
                     "Local Player 2 (WASD + Shift/E)"
                 } else {

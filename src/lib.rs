@@ -4,11 +4,10 @@ pub mod maps;
 pub mod entities;
 pub mod bot_ai;
 pub mod game;
+pub mod input;
 
 #[cfg(target_arch = "wasm32")]
 mod artwork;
-#[cfg(target_arch = "wasm32")]
-mod input;
 #[cfg(target_arch = "wasm32")]
 mod profile;
 #[cfg(target_arch = "wasm32")]

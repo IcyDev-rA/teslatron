@@ -586,7 +586,7 @@ impl<'a> ArenaRenderer<'a> {
     }
 
     fn draw_chat_hint(&self) {
-        let text = "Type on your keyboard and press ENTER to chat";
+        let text = "Press ENTER to chat";
         self.ctx.save();
         let font_px = (self.ts * 0.22).round() as i32;
         self.ctx
