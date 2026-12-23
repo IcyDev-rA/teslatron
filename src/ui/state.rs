@@ -67,7 +67,7 @@ impl RoomState {
             is_bot: false,
             is_host: true,
             local_player_index: Some(0),
-            difficulty: Difficulty::Classic,
+            difficulty: Difficulty::Normal,
             suit: host_suit,
             face: profile.face,
         };
@@ -77,7 +77,7 @@ impl RoomState {
             map_votes: MapVoteBox::new(),
             active_voter_seat_id: 1,
             max_players: 4,
-            difficulty: Difficulty::Classic,
+            difficulty: Difficulty::Normal,
             duration_mins: 4,
             sudden_death: true,
             auto_return_lobby: false,
@@ -90,8 +90,9 @@ impl RoomState {
             }],
             next_seat_id: 2,
         };
-        for _ in 0..3 {
-            room.add_bot(atlas, doc);
+        // Start with a varied lineup of Normal, Hard, and Master bots so matches are immediately engaging
+        for diff in [Difficulty::Normal, Difficulty::Hard, Difficulty::Master] {
+            room.add_bot_with_difficulty(diff, atlas, doc);
         }
         room
     }
@@ -108,20 +109,22 @@ impl RoomState {
     }
 
     pub fn add_bot(&mut self, atlas: &mut SpriteAtlas, doc: &Document) {
+        let diff = self.difficulty;
+        self.add_bot_with_difficulty(diff, atlas, doc);
+    }
+
+    pub fn add_bot_with_difficulty(
+        &mut self,
+        difficulty: Difficulty,
+        atlas: &mut SpriteAtlas,
+        doc: &Document,
+    ) {
         if self.seats.len() >= self.max_players {
             return;
         }
         let suit = self.next_free_suit();
-        let prefix = match self.difficulty {
-            Difficulty::Ruthless => "Ruthless Bot",
-            Difficulty::Smart => "Smart Bot",
-            Difficulty::Classic => "Classic Bot",
-        };
-        let mut num = 2usize;
-        while self.seats.iter().any(|s| s.name == format!("{prefix} {num}")) {
-            num += 1;
-        }
-        let bot_name = format!("{prefix} {num}");
+        let seat_num = self.seats.len() + 1;
+        let bot_name = format!("{} {seat_num}", difficulty.bot_prefix());
         let seat_id = self.next_seat_id;
         self.next_seat_id += 1;
         let face = bot_face_preset(self.seats.len());
@@ -131,11 +134,15 @@ impl RoomState {
             is_bot: true,
             is_host: false,
             local_player_index: None,
-            difficulty: self.difficulty,
+            difficulty,
             suit: suit.clone(),
             face,
         });
-        self.push_chat(true, None, format!("{bot_name} joined."));
+        self.push_chat(
+            true,
+            None,
+            format!("{bot_name} ({}) joined.", difficulty.badge_label()),
+        );
         atlas.ensure_robot_set(doc, &suit);
     }
 
@@ -180,6 +187,14 @@ impl RoomState {
         }
     }
 
+    fn refresh_bot_names(&mut self) {
+        for (idx, seat) in self.seats.iter_mut().enumerate() {
+            if seat.is_bot {
+                seat.name = format!("{} {}", seat.difficulty.bot_prefix(), idx + 1);
+            }
+        }
+    }
+
     pub fn set_difficulty(&mut self, difficulty: Difficulty) {
         self.difficulty = difficulty;
         for s in &mut self.seats {
@@ -187,6 +202,60 @@ impl RoomState {
                 s.difficulty = difficulty;
             }
         }
+        self.refresh_bot_names();
+    }
+
+    pub fn set_mixed_difficulty(&mut self) {
+        let lineup = [
+            Difficulty::Normal,
+            Difficulty::Hard,
+            Difficulty::Master,
+            Difficulty::Easy,
+        ];
+        let mut bi = 0usize;
+        for s in &mut self.seats {
+            if s.is_bot {
+                s.difficulty = lineup[bi % lineup.len()];
+                bi += 1;
+            }
+        }
+        self.difficulty = Difficulty::Hard;
+        self.refresh_bot_names();
+        self.push_chat(true, None, "Bot AI set to Mixed levels (Lv.1–Lv.4).".into());
+    }
+
+    pub fn cycle_bot_difficulty(&mut self, seat_idx: usize) -> bool {
+        let Some(seat) = self.seats.get_mut(seat_idx) else {
+            return false;
+        };
+        if !seat.is_bot {
+            return false;
+        }
+        let next = seat.difficulty.next();
+        seat.difficulty = next;
+        self.refresh_bot_names();
+        true
+    }
+
+    /// Returns `Some(d)` if every bot in the room shares difficulty `d`, or `None` if mixed.
+    pub fn uniform_bot_difficulty(&self) -> Option<Difficulty> {
+        let mut iter = self.seats.iter().filter(|s| s.is_bot).map(|s| s.difficulty);
+        let first = iter.next()?;
+        if iter.all(|d| d == first) {
+            Some(first)
+        } else {
+            None
+        }
+    }
+
+    /// Returns the highest bot AI difficulty present in the room for Arena Rating rewards.
+    pub fn effective_match_difficulty(&self) -> Difficulty {
+        self.seats
+            .iter()
+            .filter(|s| s.is_bot)
+            .map(|s| s.difficulty)
+            .max()
+            .unwrap_or(self.difficulty)
     }
 
     pub fn toggle_vote_for_active(&mut self, map: MapId) {

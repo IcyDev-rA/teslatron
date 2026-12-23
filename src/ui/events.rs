@@ -286,8 +286,20 @@ impl App {
             }
             "lobby-set-diff" => {
                 self.sound.play_ui_click();
-                self.room.set_difficulty(Difficulty::parse_or_default(&val));
+                if val == "mixed" {
+                    self.room.set_mixed_difficulty();
+                } else {
+                    self.room.set_difficulty(Difficulty::parse_or_default(&val));
+                }
                 self.render_all();
+            }
+            "lobby-cycle-diff" => {
+                if let Ok(idx) = val.parse::<usize>() {
+                    if self.room.cycle_bot_difficulty(idx) {
+                        self.sound.play_ui_click();
+                        self.render_all();
+                    }
+                }
             }
             "lobby-set-timer" => {
                 if let Ok(m) = val.parse::<u32>() {

@@ -109,9 +109,10 @@ impl UserProfile {
                 self.stats.best_streak = self.stats.win_streak;
             }
             let base = match diff {
-                Difficulty::Classic => 45,
-                Difficulty::Smart => 65,
-                Difficulty::Ruthless => 90,
+                Difficulty::Easy => 35,
+                Difficulty::Normal => 55,
+                Difficulty::Hard => 80,
+                Difficulty::Master => 115,
             };
             let streak_bonus = ((self.stats.win_streak.saturating_sub(1)) as i32 * 8).min(40);
             base + (eliminations as i32) * 10 + streak_bonus

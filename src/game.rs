@@ -107,6 +107,7 @@ impl SuddenDeathController {
         if self.enabled && !is_preview_demo && time_remaining <= 30.0 && !self.active {
             self.active = true;
             self.banner_timer = 2.4;
+            self.block_timer = 1.2;
             true
         } else {
             false
@@ -170,6 +171,24 @@ impl SuddenDeathController {
             }
         }
         crushed_players
+    }
+
+    /// Returns the next `max_count` non-wall spiral tiles that Sudden Death will crush,
+    /// enabling Hard/Master bots to migrate toward the center before getting boxed in.
+    pub fn upcoming_tiles(&self, grid: &Grid, time_remaining: f64, max_count: usize) -> Vec<(i32, i32)> {
+        if !self.enabled || (!self.active && time_remaining > 35.0) {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(max_count);
+        let mut idx = self.index;
+        while idx + 18 < self.spiral.len() && out.len() < max_count {
+            let (cx, cy) = self.spiral[idx];
+            idx += 1;
+            if grid.get(cx, cy) != Tile::Wall {
+                out.push((cx, cy));
+            }
+        }
+        out
     }
 }
 
@@ -485,8 +504,9 @@ impl Game {
             return;
         }
 
-        // 4. Build shared BotAI danger map & planner
+        // 4. Build shared BotAI danger map & planner (including Sudden Death spiral lookahead)
         let dm = DangerMap::build(&self.grid, &self.bombs, &self.explosions);
+        let upcoming_sd = self.sudden_death.upcoming_tiles(&self.grid, self.time_remaining, 16);
 
         // 5. Decide actions for all players & bots
         let mut actions: Vec<(Option<Direction>, bool)> = Vec::with_capacity(self.players.len());
@@ -498,6 +518,7 @@ impl Game {
                 &self.bombs,
                 &self.powerups,
                 &dm,
+                &upcoming_sd,
             );
             for (i, p) in self.players.iter().enumerate() {
                 if !p.alive {
@@ -1208,7 +1229,7 @@ pub fn demo_seats() -> Vec<SeatConfig> {
             is_bot: true,
             is_host: false,
             local_player_index: None,
-            difficulty: Difficulty::Smart,
+            difficulty: Difficulty::ALL[i % Difficulty::ALL.len()],
             suit: default_seat_suit(i),
             face: bot_face_preset(i),
         })
@@ -1372,7 +1393,9 @@ mod tests {
         game.players[0].x = 2.0;
         game.players[0].y = 0.0;
         let idle = PlayerInputState::default();
-        game.step(1.0 / 60.0, idle, idle);
+        for _ in 0..80 {
+            game.step(1.0 / 60.0, idle, idle);
+        }
 
         assert_eq!(game.grid.get(0, 0), Tile::Wall);
         assert!(game.bombs.is_empty());
@@ -1475,5 +1498,66 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn master_bot_dodges_sudden_death_and_outperforms_easy_bot() {
+        // 1. Sudden Death lookahead: a Master bot on the outer ring proactively moves inward
+        let mut seats = demo_seats();
+        seats.truncate(2);
+        seats[0].difficulty = Difficulty::Master;
+        seats[1].difficulty = Difficulty::Easy;
+
+        let mut sd_game = Game::new(MapId::OnePassage, &seats, false, true, false, Some(77));
+        sd_game.phase = GamePhase::Playing;
+        sd_game.time_remaining = 29.5;
+        // Clear inner floor around (0, 0) so the Master bot can freely migrate inward
+        for y in 0..3 {
+            for x in 0..3 {
+                if sd_game.grid.get(x, y) == Tile::Block {
+                    sd_game.grid.set(x, y, Tile::Floor);
+                }
+            }
+        }
+        sd_game.players[0].x = 0.0;
+        sd_game.players[0].y = 0.0;
+        let idle = PlayerInputState::default();
+        for _ in 0..90 {
+            sd_game.step(1.0 / 60.0, idle, idle);
+        }
+        assert!(
+            sd_game.players[0].alive,
+            "Master bot should proactively evacuate Sudden Death outer spiral tile (0,0)"
+        );
+        assert!(
+            (sd_game.players[0].tile_x(), sd_game.players[0].tile_y()) != (0, 0),
+            "Master bot should move off imminent Sudden Death tile (0,0)"
+        );
+
+        // 2. Multi-match head-to-head benchmark: Master vs Easy across several seeds
+        let mut master_score = 0i32;
+        let mut easy_score = 0i32;
+        for seed in [11u32, 22, 33, 44, 55, 66] {
+            let mut game = Game::new(MapId::Standard, &seats, false, true, false, Some(seed));
+            game.phase = GamePhase::Playing;
+            for _ in 0..3600 {
+                if game.phase != GamePhase::Playing {
+                    break;
+                }
+                game.step(1.0 / 60.0, idle, idle);
+            }
+            let p_master = &game.players[0];
+            let p_easy = &game.players[1];
+            master_score += (p_master.lives as i32) * 2
+                + (p_master.eliminations as i32) * 3
+                + (p_master.max_bombs + p_master.bomb_range + p_master.speed_level) as i32;
+            easy_score += (p_easy.lives as i32) * 2
+                + (p_easy.eliminations as i32) * 3
+                + (p_easy.max_bombs + p_easy.bomb_range + p_easy.speed_level) as i32;
+        }
+        assert!(
+            master_score > easy_score,
+            "Lv.4 Master ({master_score}) should outperform Lv.1 Easy ({easy_score}) across matches"
+        );
     }
 }

@@ -166,9 +166,10 @@ impl App {
                     "Local Player 2 (WASD + Shift/E)"
                 } else {
                     match seat.difficulty {
-                        Difficulty::Classic => "CPU · Classic AI",
-                        Difficulty::Smart => "CPU · Smart AI",
-                        Difficulty::Ruthless => "CPU · Ruthless AI",
+                        Difficulty::Easy => "CPU · Casual (slower, basic bombing)",
+                        Difficulty::Normal => "CPU · Balanced (farms & grabs power-ups)",
+                        Difficulty::Hard => "CPU · Tactical (traps, chains & SD dodge)",
+                        Difficulty::Master => "CPU · Master (cage traps & chain-snipes)",
                     }
                 };
                 let role_txt = match self.room.map_votes.vote_for_seat(seat.id) {
@@ -179,6 +180,22 @@ impl App {
                     (
                         "".to_string(),
                         r#"<button type="button" class="btn-mini" data-action="nav" data-val="lab">edit</button>"#.to_string(),
+                    )
+                } else if seat.is_bot {
+                    (
+                        format!(
+                            r#"clickable" data-action="lobby-cycle-face" data-val="{i}" title="Click to shuffle face"#
+                        ),
+                        format!(
+                            r#"<button type="button" class="bot-lvl-btn lvl-{lvl}" data-action="lobby-cycle-diff" data-val="{i}" title="Click to cycle bot AI level">{badge}</button>
+                               <button type="button" class="lobby-suit-btn" style="background:{hex};" data-action="lobby-cycle-suit" data-val="{i}" title="Cycle suit color"></button>
+                               <button type="button" class="btn-mini danger" data-action="lobby-remove-seat" data-val="{sid}">kick</button>"#,
+                            lvl = seat.difficulty.level(),
+                            badge = seat.difficulty.badge_label(),
+                            hex = escape_html(&seat.suit.hex),
+                            i = i,
+                            sid = seat.id,
+                        ),
                     )
                 } else {
                     (
@@ -318,6 +335,8 @@ impl App {
             ));
         }
 
+        let uniform_diff = self.room.uniform_bot_difficulty();
+
         body.set_inner_html(&format!(
             r##"
             <div class="applet-subscreen">
@@ -340,25 +359,28 @@ impl App {
                           <div class="seg-btn-row">{max_btns}</div>
                         </div>
                         <div>
-                          <span class="field-label">Bot AI</span>
-                          <div class="seg-btn-row">
-                            <button type="button" class="seg-btn {dc}" data-action="lobby-set-diff" data-val="classic">Classic</button>
-                            <button type="button" class="seg-btn {ds}" data-action="lobby-set-diff" data-val="smart">Smart</button>
-                            <button type="button" class="seg-btn {dr}" data-action="lobby-set-diff" data-val="ruthless">Ruthless</button>
-                          </div>
-                        </div>
-                        <div>
                           <span class="field-label">Match Timer</span>
                           <div class="seg-btn-row">
                             <button type="button" class="seg-btn {t4}" data-action="lobby-set-timer" data-val="4">4:00</button>
                             <button type="button" class="seg-btn {t20}" data-action="lobby-set-timer" data-val="20">20:00 Classic</button>
                           </div>
                         </div>
-                        <div style="display:flex; align-items:flex-end;">
-                          <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; cursor:pointer; padding-bottom:4px;">
+                        <div class="lobby-settings-wide">
+                          <span class="field-label">Bot AI Level (All Bots — or click individual Lv badge below)</span>
+                          <div class="seg-btn-row">
+                            <button type="button" class="seg-btn {d1}" data-action="lobby-set-diff" data-val="easy">Lv.1 Easy</button>
+                            <button type="button" class="seg-btn {d2}" data-action="lobby-set-diff" data-val="normal">Lv.2 Normal</button>
+                            <button type="button" class="seg-btn {d3}" data-action="lobby-set-diff" data-val="hard">Lv.3 Hard</button>
+                            <button type="button" class="seg-btn {d4}" data-action="lobby-set-diff" data-val="master">Lv.4 Master</button>
+                            <button type="button" class="seg-btn {dmix}" data-action="lobby-set-diff" data-val="mixed">Mixed</button>
+                          </div>
+                        </div>
+                        <div class="lobby-settings-wide" style="display:flex; align-items:center; justify-content:space-between;">
+                          <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; cursor:pointer;">
                             <input type="checkbox" id="lobby-sd-chk" {sd} style="accent-color:var(--action-red);" />
                             Sudden Death (0:30)
                           </label>
+                          <span style="font-size:10.5px; color:#4f4c45;">Higher AI = traps, chains &amp; higher Rating</span>
                         </div>
                       </div>
                     </div>
@@ -367,7 +389,7 @@ impl App {
                   <div class="applet-panel" style="flex:1;">
                     <div class="applet-panel-head">
                       <span>Players ({cur}/{max})</span>
-                      <span class="head-sub">Click bot face/color to edit</span>
+                      <span class="head-sub">Click bot face, Lv badge, or color</span>
                     </div>
                     <div class="applet-panel-body">
                       <div class="lobby-seats-list">{seats_html}</div>
@@ -419,9 +441,11 @@ impl App {
                 ""
             },
             max_btns = max_btns,
-            dc = if self.room.difficulty == Difficulty::Classic { "selected" } else { "" },
-            ds = if self.room.difficulty == Difficulty::Smart { "selected" } else { "" },
-            dr = if self.room.difficulty == Difficulty::Ruthless { "selected" } else { "" },
+            d1 = if uniform_diff == Some(Difficulty::Easy) { "selected" } else { "" },
+            d2 = if uniform_diff == Some(Difficulty::Normal) { "selected" } else { "" },
+            d3 = if uniform_diff == Some(Difficulty::Hard) { "selected" } else { "" },
+            d4 = if uniform_diff == Some(Difficulty::Master) { "selected" } else { "" },
+            dmix = if has_bots && uniform_diff.is_none() { "selected" } else { "" },
             t4 = if self.room.duration_mins == 4 { "selected" } else { "" },
             t20 = if self.room.duration_mins == 20 { "selected" } else { "" },
             sd = if self.room.sudden_death { "checked" } else { "" },
@@ -715,7 +739,7 @@ impl App {
                   <div>• Vote for maps in the Lobby before starting — if nobody votes, a <strong>random classic map</strong> is picked automatically.</div>
                   <div>• Bombs trigger instant <strong>chain reactions</strong> when hit by another blast; exposed power-ups get vaporized by later blasts.</div>
                   <div>• <strong>Classic Half-Tile Glitch:</strong> stand on a half-tile edge and hold walk into a block — you stay stopped locally while opponents see you walk past it until you stop or take damage!</div>
-                  <div>• Win matches on Classic, Smart, or Ruthless AI to climb the Arena Rating ladder all the way to <strong>Tesla God</strong>.</div>
+                  <div>• Win matches against <strong>Lv.1 Easy</strong> through <strong>Lv.4 Master</strong> bots (customize each bot individually in the Lobby) to climb the Arena Rating ladder all the way to <strong>Tesla God</strong>.</div>
                 </div>
               </div>
 

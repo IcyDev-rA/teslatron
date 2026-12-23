@@ -242,9 +242,11 @@ impl App {
                     ..
                 } => {
                     self.spectator_speed = 1;
-                    let delta = self
-                        .profile
-                        .record_match(p1_won, p1_eliminations, self.room.difficulty);
+                    let delta = self.profile.record_match(
+                        p1_won,
+                        p1_eliminations,
+                        self.room.effective_match_difficulty(),
+                    );
                     let tier = get_rank_tier(self.profile.stats.rating);
                     let sign = if delta >= 0 { "+" } else { "" };
                     let elapsed_secs = self

@@ -96,32 +96,78 @@ pub enum PowerUpType {
     Heart,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Difficulty {
-    Classic,
-    Smart,
-    Ruthless,
+    Easy,
+    Normal,
+    Hard,
+    Master,
 }
 
 impl Difficulty {
+    pub const ALL: [Difficulty; 4] = [
+        Difficulty::Easy,
+        Difficulty::Normal,
+        Difficulty::Hard,
+        Difficulty::Master,
+    ];
+
+    pub fn level(self) -> u8 {
+        match self {
+            Difficulty::Easy => 1,
+            Difficulty::Normal => 2,
+            Difficulty::Hard => 3,
+            Difficulty::Master => 4,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
-            Difficulty::Classic => "classic",
-            Difficulty::Smart => "smart",
-            Difficulty::Ruthless => "ruthless",
+            Difficulty::Easy => "easy",
+            Difficulty::Normal => "normal",
+            Difficulty::Hard => "hard",
+            Difficulty::Master => "master",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Difficulty::Classic => "Classic",
-            Difficulty::Smart => "Smart",
-            Difficulty::Ruthless => "Ruthless",
+            Difficulty::Easy => "Easy",
+            Difficulty::Normal => "Normal",
+            Difficulty::Hard => "Hard",
+            Difficulty::Master => "Master",
+        }
+    }
+
+    pub fn badge_label(self) -> &'static str {
+        match self {
+            Difficulty::Easy => "Lv.1 Easy",
+            Difficulty::Normal => "Lv.2 Normal",
+            Difficulty::Hard => "Lv.3 Hard",
+            Difficulty::Master => "Lv.4 Master",
+        }
+    }
+
+    pub fn bot_prefix(self) -> &'static str {
+        match self {
+            Difficulty::Easy => "Rookie Bot",
+            Difficulty::Normal => "Arcade Bot",
+            Difficulty::Hard => "Tactical Bot",
+            Difficulty::Master => "Master Bot",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Difficulty::Easy => Difficulty::Normal,
+            Difficulty::Normal => Difficulty::Hard,
+            Difficulty::Hard => Difficulty::Master,
+            Difficulty::Master => Difficulty::Easy,
         }
     }
 
     pub fn parse_or_default(s: &str) -> Self {
-        s.parse().unwrap_or(Difficulty::Classic)
+        s.parse().unwrap_or(Difficulty::Normal)
     }
 }
 
@@ -130,9 +176,10 @@ impl std::str::FromStr for Difficulty {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "classic" => Ok(Difficulty::Classic),
-            "smart" => Ok(Difficulty::Smart),
-            "ruthless" => Ok(Difficulty::Ruthless),
+            "easy" | "classic" => Ok(Difficulty::Easy),
+            "normal" | "smart" => Ok(Difficulty::Normal),
+            "hard" => Ok(Difficulty::Hard),
+            "master" | "ruthless" => Ok(Difficulty::Master),
             _ => Err(()),
         }
     }
