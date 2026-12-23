@@ -101,6 +101,8 @@ impl<'a> ArenaRenderer<'a> {
             self.draw_hud_hearts(p1.lives, p1.heart_pop_timer);
         }
         self.draw_hud_timer(game.time_remaining, game.sudden_death.active);
+        // [CUSTOM FEATURE] Retro arcade callout banner (First Blood / Double KO / Mega KO)
+        self.draw_custom_callout(game);
         self.draw_phase_overlay(game);
     }
 
@@ -211,8 +213,10 @@ impl<'a> ArenaRenderer<'a> {
         let scale = bomb.scale();
         let dw = (self.ts * scale).round();
         let dh = (self.ts * scale).round();
-        let ox = ((bomb.x as f64) * self.ts - (dw - self.ts) * 0.5).round();
-        let oy = ((bomb.y as f64) * self.ts - (dh - self.ts) * 0.5).round();
+        // [CUSTOM FEATURE] Uses continuous render_pos() so kicked bombs glide smoothly across tiles
+        let (bx, by) = bomb.render_pos();
+        let ox = (bx * self.ts - (dw - self.ts) * 0.5).round();
+        let oy = (by * self.ts - (dh - self.ts) * 0.5).round();
         let _ = self
             .ctx
             .draw_image_with_html_canvas_element_and_dw_and_dh(sprite, ox, oy, dw, dh);
@@ -439,6 +443,46 @@ impl<'a> ArenaRenderer<'a> {
         self.ctx
             .set_fill_style_str(if flash { "#ff6448" } else { "#ffffff" });
         let _ = self.ctx.fill_text(&text, x, y);
+        self.ctx.restore();
+    }
+
+    /// [CUSTOM FEATURE] Renders retro pixel-outlined arcade callouts (First Blood / Double KO / Mega KO).
+    fn draw_custom_callout(&self, game: &Game) {
+        let Some(ref callout) = game.custom_state.active_callout else {
+            return;
+        };
+        if game.phase != GamePhase::Playing || game.paused {
+            return;
+        }
+        let fade = (callout.timer / 0.35).min(1.0).clamp(0.0, 1.0);
+        let slide_in = ((callout.max_timer - callout.timer) / 0.14).clamp(0.0, 1.0);
+        let y = (self.ts * 1.15 - (1.0 - slide_in) * 14.0).round();
+
+        self.ctx.save();
+        self.ctx.set_global_alpha(fade);
+        self.ctx.set_text_align("center");
+        self.ctx.set_text_baseline("middle");
+        self.ctx.set_line_join("round");
+
+        self.ctx.set_font(&format!(
+            "900 {}px Verdana, Arial, sans-serif",
+            (self.ts * 0.46).round() as i32
+        ));
+        self.ctx.set_stroke_style_str("#000000");
+        self.ctx.set_line_width(6.0);
+        let _ = self.ctx.stroke_text(&callout.title, self.w * 0.5, y);
+        self.ctx.set_fill_style_str(callout.color);
+        let _ = self.ctx.fill_text(&callout.title, self.w * 0.5, y);
+
+        self.ctx.set_font(&format!(
+            "bold {}px Verdana, Arial, sans-serif",
+            (self.ts * 0.22).round() as i32
+        ));
+        self.ctx.set_line_width(4.0);
+        let sub_y = y + (self.ts * 0.34).round();
+        let _ = self.ctx.stroke_text(&callout.subtitle, self.w * 0.5, sub_y);
+        self.ctx.set_fill_style_str("#ffffff");
+        let _ = self.ctx.fill_text(&callout.subtitle, self.w * 0.5, sub_y);
         self.ctx.restore();
     }
 

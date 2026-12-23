@@ -273,4 +273,40 @@ impl SoundEngine {
             let _ = osc.stop_with_when(t + 0.20);
         }
     }
+
+    /// [CUSTOM FEATURE] Punchy thump when a player kicks a bomb down a corridor.
+    pub fn play_bomb_kick(&mut self) {
+        let vol = self.volume;
+        let Some(ctx) = self.ensure_ctx() else { return };
+        let now = ctx.current_time();
+        let (Ok(osc), Ok(gain)) = (ctx.create_oscillator(), ctx.create_gain()) else { return };
+        osc.set_type(OscillatorType::Triangle);
+        let _ = osc.frequency().set_value_at_time(260.0, now);
+        let _ = osc.frequency().exponential_ramp_to_value_at_time(85.0, now + 0.09);
+        let _ = gain.gain().set_value_at_time(vol * 0.45, now);
+        let _ = gain.gain().exponential_ramp_to_value_at_time(0.001, now + 0.10);
+        let _ = osc.connect_with_audio_node(&gain);
+        let _ = gain.connect_with_audio_node(&ctx.destination());
+        let _ = osc.start_with_when(now);
+        let _ = osc.stop_with_when(now + 0.11);
+    }
+
+    /// [CUSTOM FEATURE] Crisp 2-tone retro chime for First Blood / Double KO / Mega KO callouts.
+    pub fn play_callout(&mut self) {
+        let vol = self.volume;
+        let Some(ctx) = self.ensure_ctx() else { return };
+        let now = ctx.current_time();
+        for (i, freq) in [587.33f32, 880.0f32].iter().enumerate() {
+            let (Ok(osc), Ok(gain)) = (ctx.create_oscillator(), ctx.create_gain()) else { continue };
+            let t = now + (i as f64) * 0.08;
+            osc.set_type(OscillatorType::Square);
+            let _ = osc.frequency().set_value_at_time(*freq, t);
+            let _ = gain.gain().set_value_at_time(vol * 0.28, t);
+            let _ = gain.gain().exponential_ramp_to_value_at_time(0.001, t + 0.16);
+            let _ = osc.connect_with_audio_node(&gain);
+            let _ = gain.connect_with_audio_node(&ctx.destination());
+            let _ = osc.start_with_when(t);
+            let _ = osc.stop_with_when(t + 0.17);
+        }
+    }
 }

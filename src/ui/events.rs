@@ -128,6 +128,19 @@ impl App {
             return;
         }
 
+        // [CUSTOM FEATURE] Quick-Taunt speech bubble hotkeys (1-4) when not typing
+        if self.view == View::InGame && !ev.ctrl_key() && !ev.meta_key() && !ev.alt_key() {
+            if let Some(taunt) = crate::custom::quick_taunt_for_key(&code) {
+                if let Some(ref mut g) = self.active_match {
+                    if !g.paused && g.custom_rules.arcade_polish {
+                        ev.prevent_default();
+                        g.say_as_primary(taunt);
+                    }
+                }
+                return;
+            }
+        }
+
         if self.view == View::InGame
             && matches!(
                 code.as_str(),
@@ -300,6 +313,12 @@ impl App {
                         self.render_all();
                     }
                 }
+            }
+            // [CUSTOM FEATURE] Toggle custom mutators or reset to pure 2002 rules
+            "lobby-toggle-custom" => {
+                self.sound.play_ui_click();
+                self.room.toggle_custom_rule(&val);
+                self.render_all();
             }
             "lobby-set-timer" => {
                 if let Ok(m) = val.parse::<u32>() {

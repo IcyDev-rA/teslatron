@@ -377,12 +377,22 @@ impl App {
                             <button type="button" class="seg-btn {dmix}" data-action="lobby-set-diff" data-val="mixed">Mixed</button>
                           </div>
                         </div>
+                        <div class="lobby-settings-wide">
+                          <span class="field-label">Custom Rules <span class="custom-tag">CUSTOM</span></span>
+                          <div class="seg-btn-row">
+                            <button type="button" class="seg-btn {ck}" data-action="lobby-toggle-custom" data-val="kick" title="Walk into bombs to kick & slide them down corridors">Bomb Kick</button>
+                            <button type="button" class="seg-btn {cl}" data-action="lobby-toggle-custom" data-val="loot" title="2x power-up drop rate from destroyed blocks">2× Loot</button>
+                            <button type="button" class="seg-btn {cm}" data-action="lobby-toggle-custom" data-val="mega" title="Start every player with 3 Bombs, 4 Range, 3 Speed">Mega Start</button>
+                            <button type="button" class="seg-btn {cp}" data-action="lobby-toggle-custom" data-val="polish" title="First Blood / Double KO callouts, bot banter, 1-4 quick taunts & awards">Callouts</button>
+                            <button type="button" class="seg-btn {cclassic}" data-action="lobby-toggle-custom" data-val="classic" title="Turn off all custom features for 100% pure 2002 rules">Pure 2002</button>
+                          </div>
+                        </div>
                         <div class="lobby-settings-wide" style="display:flex; align-items:center; justify-content:space-between;">
                           <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; cursor:pointer;">
                             <input type="checkbox" id="lobby-sd-chk" {sd} style="accent-color:var(--action-red);" />
                             Sudden Death (0:30)
                           </label>
-                          <span style="font-size:10.5px; color:#4f4c45;">Higher AI = traps, chains &amp; higher Rating</span>
+                          <span style="font-size:10.5px; color:#4f4c45;">{rules_summary}</span>
                         </div>
                       </div>
                     </div>
@@ -448,6 +458,16 @@ impl App {
             d3 = if uniform_diff == Some(Difficulty::Hard) { "selected" } else { "" },
             d4 = if uniform_diff == Some(Difficulty::Master) { "selected" } else { "" },
             dmix = if has_bots && uniform_diff.is_none() { "selected" } else { "" },
+            ck = if self.room.custom_rules.kick_bombs { "selected" } else { "" },
+            cl = if self.room.custom_rules.hyper_loot { "selected" } else { "" },
+            cm = if self.room.custom_rules.mega_start { "selected" } else { "" },
+            cp = if self.room.custom_rules.arcade_polish { "selected" } else { "" },
+            cclassic = if self.room.custom_rules == crate::custom::CustomRules::pure_classic() {
+                "selected"
+            } else {
+                ""
+            },
+            rules_summary = escape_html(&self.room.custom_rules.active_summary()),
             t4 = if self.room.duration_mins == 4 { "selected" } else { "" },
             t20 = if self.room.duration_mins == 20 { "selected" } else { "" },
             sd = if self.room.sudden_death { "checked" } else { "" },
@@ -741,6 +761,7 @@ impl App {
                   <div>• Vote for maps in the Lobby before starting — if nobody votes, a <strong>random classic map</strong> is picked automatically.</div>
                   <div>• Bombs trigger instant <strong>chain reactions</strong> when hit by another blast; exposed power-ups get vaporized by later blasts.</div>
                   <div>• <strong>Classic Half-Tile Glitch:</strong> stand on a half-tile edge and hold walk into a block — you stay stopped locally while opponents see you walk past it until you stop or take damage!</div>
+                  <div>• <strong>Custom Restoration Rules <span class="custom-tag">CUSTOM</span>:</strong> toggle <em>Bomb Kick</em>, <em>2× Loot</em>, <em>Mega Start</em>, or <em>Callouts</em> in the Lobby (or click <em>Pure 2002</em> for authentic rules), and press <strong>1–4</strong> in-game for instant quick-taunt speech bubbles!</div>
                   <div>• Win matches against <strong>Lv.1 Easy</strong> through <strong>Lv.4 Master</strong> bots (customize each bot individually in the Lobby) to climb the Arena Rating ladder all the way to <strong>Tesla God</strong>.</div>
                 </div>
               </div>

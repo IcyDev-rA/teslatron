@@ -1,4 +1,5 @@
 pub mod config;
+pub mod custom; // [CUSTOM FEATURES] Isolated custom mutators, Bomb Kick, callouts, taunts & awards
 pub mod rng;
 pub mod maps;
 pub mod entities;

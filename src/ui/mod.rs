@@ -234,11 +234,15 @@ impl App {
                 GameEvent::PlaySuddenDeath => self.sound.play_sudden_death(),
                 GameEvent::PlayVictory => self.sound.play_victory(),
                 GameEvent::PlayChatPop => self.sound.play_chat_pop(),
+                // [CUSTOM FEATURE] Custom SFX events
+                GameEvent::PlayBombKick => self.sound.play_bomb_kick(),
+                GameEvent::PlayCallout => self.sound.play_callout(),
                 GameEvent::RosterChanged => roster_dirty = true,
                 GameEvent::SystemLog(msg) => self.room.push_chat(true, None, msg),
                 GameEvent::MatchEnded {
                     p1_won,
                     p1_eliminations,
+                    p1_award,
                     ..
                 } => {
                     self.spectator_speed = 1;
@@ -263,8 +267,13 @@ impl App {
                     }
                     self.room.push_chat(true, None, summary);
                     if let Some(sum_el) = self.doc.get_element_by_id("end-match-summary") {
+                        // [CUSTOM FEATURE] Append custom Post-Match Award label when enabled
+                        let award_suffix = match p1_award {
+                            Some(ref a) => format!(" · Award: {a}"),
+                            None => String::new(),
+                        };
                         sum_el.set_text_content(Some(&format!(
-                            "{} · {}:{:02} · {} KO{} · Rating {} ({sign}{delta} pts · {})",
+                            "{} · {}:{:02} · {} KO{} · Rating {} ({sign}{delta} pts · {}){award_suffix}",
                             self.room.map_id.name(),
                             elapsed_secs / 60,
                             elapsed_secs % 60,
@@ -314,6 +323,8 @@ impl App {
             sudden_death_enabled: self.room.sudden_death,
             auto_return_lobby: self.room.auto_return_lobby,
             seed: None,
+            // [CUSTOM FEATURE] Pass lobby custom rules into the match simulation
+            custom_rules: self.room.custom_rules,
         };
         self.active_match = Some(Game::from_config(config, &self.room.seats));
         self.view = View::InGame;
@@ -387,14 +398,22 @@ impl App {
                     self.profile.stats.rating, rank_tier.title
                 ),
             ),
-            View::InGame => (
-                "Game".to_string(),
-                "Teslatron | Game",
-                format!(
-                    "{} · Arrows/WASD · Space bomb · ENTER chat · P pause",
-                    self.room.map_id.name()
-                ),
-            ),
+            View::InGame => {
+                // [CUSTOM FEATURE] Surface active custom mutators in the status bar when enabled
+                let rules_tag = if self.room.custom_rules.has_gameplay_mutators() {
+                    format!(" · {}", self.room.custom_rules.active_summary())
+                } else {
+                    String::new()
+                };
+                (
+                    "Game".to_string(),
+                    "Teslatron | Game",
+                    format!(
+                        "{}{rules_tag} · Arrows/WASD · Space bomb · ENTER chat · 1-4 taunt · P pause",
+                        self.room.map_id.name()
+                    ),
+                )
+            }
         };
         self.doc.set_title(doc_title);
 

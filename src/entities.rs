@@ -199,6 +199,8 @@ pub struct Bomb {
     pub chain_timer: Option<f64>,
     pub exploded: bool,
     pub pass_through_ids: Vec<u32>,
+    /// [CUSTOM FEATURE] Smooth corridor sliding state when kicked under `CustomRules::kick_bombs`.
+    pub custom_slide: Option<crate::custom::BombSlideState>,
 }
 
 impl Bomb {
@@ -218,6 +220,16 @@ impl Bomb {
             chain_timer: None,
             exploded: false,
             pass_through_ids,
+            custom_slide: None,
+        }
+    }
+
+    /// Returns continuous `(x, y)` coordinates for rendering (tracks kicked sliding bombs smoothly).
+    pub fn render_pos(&self) -> (f64, f64) {
+        if let Some(slide) = self.custom_slide {
+            (slide.fx, slide.fy)
+        } else {
+            (self.x as f64, self.y as f64)
         }
     }
 

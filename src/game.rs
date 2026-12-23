@@ -2,9 +2,11 @@ use crate::bot_ai::{BotPlanner, DangerMap};
 use crate::config::{
     bot_face_preset, default_seat_suit, Difficulty, Direction, PowerUpType, Tile, CORNER_ASSIST,
     COUNTDOWN_SECONDS, GO_DISPLAY_SECONDS, GRID_H, GRID_W, HITBOX_RADIUS, HURT_ZAP_DURATION,
-    INVULNERABILITY_DURATION, MATCH_DURATION, NAMEPLATE_SECONDS, POWERUP_DROP_CHANCE, SPAWN_POINTS,
+    INVULNERABILITY_DURATION, MATCH_DURATION, NAMEPLATE_SECONDS, SPAWN_POINTS,
     VICTORY_RETURN_DELAY,
 };
+// [CUSTOM FEATURE] Isolated custom ruleset, Bomb Kick, callouts, bot banter & match awards
+use crate::custom::{self, BotBanterKind, CustomMatchState, CustomRules};
 use crate::entities::{Bomb, Explosion, ExplosionRay, Player, PowerUp, SeatConfig, Spark};
 use crate::maps::{Grid, MapId};
 use crate::rng::Rng;
@@ -31,6 +33,8 @@ pub struct MatchConfig {
     pub sudden_death_enabled: bool,
     pub auto_return_lobby: bool,
     pub seed: Option<u32>,
+    /// [CUSTOM FEATURE] Optional custom ruleset (defaults to pure classic gameplay rules).
+    pub custom_rules: CustomRules,
 }
 
 impl MatchConfig {
@@ -42,6 +46,7 @@ impl MatchConfig {
             sudden_death_enabled: true,
             auto_return_lobby: false,
             seed: None,
+            custom_rules: CustomRules::default(),
         }
     }
 }
@@ -203,12 +208,18 @@ pub enum GameEvent {
     PlaySuddenDeath,
     PlayVictory,
     PlayChatPop,
+    /// [CUSTOM FEATURE] Bomb Kick sound effect trigger.
+    PlayBombKick,
+    /// [CUSTOM FEATURE] First Blood / Multi-KO arcade callout fanfare trigger.
+    PlayCallout,
     RosterChanged,
     SystemLog(String),
     MatchEnded {
         winner_id: Option<u32>,
         p1_won: bool,
         p1_eliminations: u32,
+        /// [CUSTOM FEATURE] Post-Match Award label computed from `CustomMatchState`.
+        p1_award: Option<String>,
     },
     ReturnToLobby,
 }
@@ -217,6 +228,10 @@ pub struct Game {
     pub map_id: MapId,
     pub is_preview_demo: bool,
     pub auto_return_lobby: bool,
+    /// [CUSTOM FEATURE] Active custom mutator ruleset for this match.
+    pub custom_rules: CustomRules,
+    /// [CUSTOM FEATURE] Per-match callouts, telemetry, and bot banter state.
+    pub custom_state: CustomMatchState,
 
     pub grid: Grid,
     pub players: Vec<Player>,
@@ -267,7 +282,10 @@ impl Game {
             .map(|(idx, seat)| {
                 let sp = SPAWN_POINTS[idx % SPAWN_POINTS.len()];
                 let delay = rng.next_f64() * 0.15;
-                Player::from_seat(seat, idx, sp.x, sp.y, sp.dir, delay)
+                let mut player = Player::from_seat(seat, idx, sp.x, sp.y, sp.dir, delay);
+                // [CUSTOM FEATURE] Apply Mega Start starting loadout when toggled on
+                config.custom_rules.apply_starting_loadout(&mut player);
+                player
             })
             .collect();
 
@@ -275,6 +293,8 @@ impl Game {
             map_id: config.map_id,
             is_preview_demo: config.is_preview_demo,
             auto_return_lobby: config.auto_return_lobby,
+            custom_rules: config.custom_rules,
+            custom_state: CustomMatchState::default(),
             grid,
             players,
             bombs: Vec::new(),
@@ -330,6 +350,7 @@ impl Game {
                 sudden_death_enabled,
                 auto_return_lobby,
                 seed,
+                custom_rules: CustomRules::default(),
             },
             seats,
         )
@@ -467,6 +488,9 @@ impl Game {
             return;
         }
 
+        // [CUSTOM FEATURE] Tick callout banners, multi-KO timers, and bot banter cooldowns
+        self.custom_state.update(dt);
+
         // Advance death crumble animations for eliminated players
         for p in &mut self.players {
             if !p.alive {
@@ -577,6 +601,23 @@ impl Game {
                     self.players[i].reset_desync();
                     self.players[i].is_moving = true;
                     self.players[i].walk_phase += dt * (7.0 + spd_lvl * 1.1);
+                } else if self.custom_rules.kick_bombs
+                    && custom::try_kick_bomb_ahead(
+                        i,
+                        dir,
+                        &self.grid,
+                        &mut self.bombs,
+                        &self.players,
+                    )
+                {
+                    // [CUSTOM FEATURE] Bomb Kick: walking into a solid bomb slides it down the corridor
+                    self.players[i].reset_desync();
+                    self.players[i].is_moving = true;
+                    self.players[i].walk_phase += dt * (7.0 + spd_lvl * 1.1);
+                    self.custom_state.record_bomb_kicked(self.players[i].id);
+                    if !self.is_preview_demo {
+                        self.events.push(GameEvent::PlayBombKick);
+                    }
                 } else if self.players[i].desync_active || self.is_half_tile_into_block(i, dir) {
                     // Classic Teslatron half-tile block glitch:
                     // Locally stopped on your own screen against the block, while other players' views
@@ -606,6 +647,17 @@ impl Game {
                 self.players[i].is_moving = false;
                 self.players[i].walk_phase = 0.0;
             }
+        }
+
+        // [CUSTOM FEATURE] Advance sliding kicked bombs smoothly before fuse/explosion checks
+        if self.custom_rules.kick_bombs {
+            custom::step_sliding_bombs(
+                dt,
+                &self.grid,
+                &mut self.bombs,
+                &self.explosions,
+                &self.players,
+            );
         }
 
         // 7. Update bombs & trigger detonations
@@ -810,6 +862,8 @@ impl Game {
         let bomb = Bomb::new(tx, ty, owner_id, range, &self.players);
         self.bombs.push(bomb);
         self.players[player_idx].active_bombs += 1;
+        // [CUSTOM FEATURE] Match telemetry for post-match awards
+        self.custom_state.record_bomb_planted(owner_id);
         if !self.is_preview_demo {
             self.events.push(GameEvent::PlayBombPlant);
         }
@@ -867,6 +921,8 @@ impl Game {
     fn spawn_explosion(&mut self, bx: i32, by: i32, range: u8, owner_id: u32) {
         let mut tiles = vec![(bx, by)];
         let mut rays = Vec::new();
+        // [CUSTOM FEATURE] Uses Hyper Loot (2x) drop probability when enabled, otherwise authentic 34%
+        let drop_chance = self.custom_rules.effective_drop_chance();
 
         for dir in Direction::ALL {
             let (dx, dy) = dir.delta();
@@ -884,9 +940,11 @@ impl Game {
                 }
                 if t == Tile::Block {
                     self.grid.destroy_block(nx, ny);
+                    // [CUSTOM FEATURE] Telemetry for post-match awards
+                    self.custom_state.record_block_blasted(owner_id);
                     reach = i;
                     tiles.push((nx, ny));
-                    if self.rng.next_f64() < POWERUP_DROP_CHANCE {
+                    if self.rng.next_f64() < drop_chance {
                         let kind = pick_weighted_powerup(&mut self.rng);
                         if !self.powerups.iter().any(|p| p.x == nx && p.y == ny) {
                             self.powerups.push(PowerUp::new(nx, ny, kind, true));
@@ -902,6 +960,8 @@ impl Game {
                     .find(|b| !b.exploded && b.x == nx && b.y == ny)
                 {
                     other.trigger_chain();
+                    // [CUSTOM FEATURE] Telemetry for Chain Master award
+                    self.custom_state.record_chain_detonation(owner_id);
                     reach = i;
                     tiles.push((nx, ny));
                     break;
@@ -1002,6 +1062,7 @@ impl Game {
 
             let mut attacker_name = None;
             let mut attacker_bot_idx = None;
+            let mut killer_for_callout = None;
             if let Some(aid) = attacker_id {
                 if aid != vid {
                     if let Some((aidx, att)) = self
@@ -1012,6 +1073,7 @@ impl Game {
                     {
                         att.eliminations += 1;
                         attacker_name = Some(att.name.clone());
+                        killer_for_callout = Some(aid);
                         if att.is_bot && att.alive {
                             attacker_bot_idx = Some(aidx);
                         }
@@ -1022,17 +1084,32 @@ impl Game {
             if !self.is_preview_demo {
                 self.shake.trigger(0.24, 5.2);
                 self.events.push(GameEvent::PlayElimination);
-                let msg = match attacker_name {
+                let msg = match attacker_name.as_deref() {
                     Some(aname) => format!("{vname} was eliminated by {aname}!"),
                     None => format!("{vname} was eliminated!"),
                 };
                 self.push_arena_feed(msg.clone());
                 self.events.push(GameEvent::SystemLog(msg));
-                if let Some(aidx) = attacker_bot_idx {
-                    if self.rng.next_f64() < 0.65 {
-                        const KO_QUIPS: [&str; 4] = ["zap!", "gotcha!", "boom!", "bzzz!"];
-                        let q = KO_QUIPS[self.rng.gen_range(KO_QUIPS.len())];
-                        self.say_as_player_idx(aidx, q, 2.2);
+
+                // [CUSTOM FEATURE] First Blood / Double KO / Mega KO arcade callouts
+                if self.custom_state.on_elimination(
+                    killer_for_callout,
+                    attacker_name.as_deref(),
+                    &vname,
+                    self.custom_rules.arcade_polish,
+                ) {
+                    self.events.push(GameEvent::PlayCallout);
+                }
+
+                // [CUSTOM FEATURE] Rate-limited bot speech bubble banter on KO
+                if self.custom_rules.arcade_polish {
+                    if let Some(aidx) = attacker_bot_idx {
+                        if let Some(q) = self
+                            .custom_state
+                            .maybe_bot_banter(BotBanterKind::ScoredKo, &mut self.rng)
+                        {
+                            self.say_as_player_idx(aidx, q, 2.2);
+                        }
                     }
                 }
             }
@@ -1040,10 +1117,14 @@ impl Game {
         } else {
             if !self.is_preview_demo {
                 self.events.push(GameEvent::PlayDamage);
-                if self.players[victim_idx].is_bot && self.rng.next_f64() < 0.25 {
-                    const HURT_QUIPS: [&str; 3] = ["ouch!", "close!", "whoa!"];
-                    let q = HURT_QUIPS[self.rng.gen_range(HURT_QUIPS.len())];
-                    self.say_as_player_idx(victim_idx, q, 1.8);
+                // [CUSTOM FEATURE] Rate-limited bot speech bubble banter when zapped
+                if self.custom_rules.arcade_polish && self.players[victim_idx].is_bot {
+                    if let Some(q) = self
+                        .custom_state
+                        .maybe_bot_banter(BotBanterKind::TookDamage, &mut self.rng)
+                    {
+                        self.say_as_player_idx(victim_idx, q, 1.8);
+                    }
                 }
             }
             self.events.push(GameEvent::RosterChanged);
@@ -1065,6 +1146,8 @@ impl Game {
 
             if let Some(pi) = picked_by {
                 self.players[pi].collect_powerup(kind);
+                // [CUSTOM FEATURE] Telemetry for Loot Hunter post-match award
+                self.custom_state.record_powerup(self.players[pi].id);
                 self.powerups.remove(i);
                 collected_any = true;
                 if !self.is_preview_demo && self.players[pi].local_player_index.is_some() {
@@ -1135,10 +1218,14 @@ impl Game {
             self.winner_id = Some(wid);
             self.winner_message = format!("{wname} wins!");
             if !self.is_preview_demo {
-                if self.players[wi].is_bot {
-                    const WIN_QUIPS: [&str; 3] = ["GG!", "gg wp!", "Tesla God!"];
-                    let q = WIN_QUIPS[self.rng.gen_range(WIN_QUIPS.len())];
-                    self.say_as_player_idx(wi, q, 4.0);
+                // [CUSTOM FEATURE] Bot victory speech bubble banter
+                if self.custom_rules.arcade_polish && self.players[wi].is_bot {
+                    if let Some(q) = self
+                        .custom_state
+                        .maybe_bot_banter(BotBanterKind::Victory, &mut self.rng)
+                    {
+                        self.say_as_player_idx(wi, q, 4.0);
+                    }
                 }
                 self.events.push(GameEvent::PlayVictory);
                 self.events
@@ -1157,10 +1244,17 @@ impl Game {
             let p1 = self.players.iter().find(|p| p.local_player_index == Some(0));
             let p1_won = p1.map(|p| self.winner_id == Some(p.id)).unwrap_or(false);
             let p1_elims = p1.map(|p| p.eliminations).unwrap_or(0);
+            // [CUSTOM FEATURE] Compute Post-Match Award label from match telemetry
+            let p1_award = if self.custom_rules.arcade_polish {
+                p1.map(|p| self.custom_state.player_award_label(p.id, p1_won))
+            } else {
+                None
+            };
             self.events.push(GameEvent::MatchEnded {
                 winner_id: self.winner_id,
                 p1_won,
                 p1_eliminations: p1_elims,
+                p1_award,
             });
         }
     }
@@ -1559,5 +1653,68 @@ mod tests {
             master_score > easy_score,
             "Lv.4 Master ({master_score}) should outperform Lv.1 Easy ({easy_score}) across matches"
         );
+    }
+
+    #[test]
+    fn custom_bomb_kick_and_mega_start_work_cleanly() {
+        let mut seats = demo_seats();
+        seats.truncate(2);
+        seats[0].is_bot = false;
+        seats[0].local_player_index = Some(0);
+        seats[1].is_bot = false;
+        seats[1].local_player_index = Some(1);
+
+        let mut cfg = MatchConfig::standard(MapId::OnePassage);
+        cfg.seed = Some(123);
+        cfg.custom_rules = CustomRules {
+            kick_bombs: true,
+            hyper_loot: true,
+            mega_start: true,
+            arcade_polish: true,
+        };
+        let mut game = Game::from_config(cfg, &seats);
+        game.phase = GamePhase::Playing;
+
+        // Verify Mega Start loadout applied cleanly
+        assert_eq!(game.players[0].max_bombs, 3);
+        assert_eq!(game.players[0].bomb_range, 4);
+        assert_eq!(game.players[0].speed_level, 3);
+
+        // Clear a straight horizontal lane y=0, x=0..6 ending in a Wall at (6,0)
+        for x in 0..6 {
+            game.grid.set(x, 0, Tile::Floor);
+        }
+        game.grid.set(6, 0, Tile::Wall);
+        game.players[0].x = 0.0;
+        game.players[0].y = 0.0;
+        game.players[1].x = 12.0;
+        game.players[1].y = 10.0;
+
+        // Place a solid bomb at (1, 0) ahead of player 0
+        let mut bomb = Bomb::new(1, 0, 999, 2, &[]);
+        bomb.pass_through_ids.clear();
+        game.bombs.push(bomb);
+
+        // Walk right into the bomb -> kicks it sliding smoothly across the corridor until wall at (6,0)
+        let walk_right = PlayerInputState {
+            move_dir: Some(Direction::Right),
+            plant_bomb: false,
+        };
+        let idle = PlayerInputState::default();
+        // Walk until colliding & kicking the bomb at (1, 0)
+        for _ in 0..25 {
+            game.step(1.0 / 60.0, walk_right, idle);
+        }
+        assert!(
+            game.bombs[0].custom_slide.is_some() || game.bombs[0].x > 1,
+            "Bomb Kick should launch the bomb rightward"
+        );
+        // Let the kicked bomb finish sliding to the tile before the wall (5, 0)
+        for _ in 0..60 {
+            game.step(1.0 / 60.0, idle, idle);
+        }
+        assert_eq!(game.bombs[0].x, 5, "kicked bomb should stop cleanly against wall at x=6");
+        assert_eq!(game.bombs[0].y, 0);
+        assert!(game.bombs[0].custom_slide.is_none());
     }
 }

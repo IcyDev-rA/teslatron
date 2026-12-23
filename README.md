@@ -10,6 +10,7 @@ A **100% pure Rust + WebAssembly** browser restoration of the classic early-2000
 - **Faithful Mechanics & Classic Quirks**: 3-heart survival with shrinking HUD heart pop, 4 authentic power-ups (`Bomb`, `Lightning`, `Boot`, `Heart`), seamless 4-direction lightning beams, `Enter`-triggered comic speech bubbles, post-elimination spectator fast-forward (`1× / 2× / 4×`), post-match rating summary, and the classic **half-tile block walk desync glitch** (locally stopped on your screen while other players/bots see you walk past the block until you stop or take damage).
 - **Up to 5 Players & 4 Distinct AI Levels**: Solo vs. smooth, step-committed BFS bots with 4 distinct intelligence tiers (`Lv.1 Easy`, `Lv.2 Normal`, `Lv.3 Hard`, `Lv.4 Master` — chain-reaction simulation, cage/trap kills, chain-sniping, high-mobility escapes, and Sudden Death wall dodging) customizable globally or per-bot in the Lobby, or **Local Player 2** (`WASD` + `Shift`/`E`).
 - **Character Lab & Hall of Fame**: Mix-and-match 3-part faces (`33 × 33 × 33 = 35,937` combos), live RGB suit paint with animated robot previews, and an Arena Rating ladder culminating in **Tesla God**.
+- **Optional Custom Rules (`src/custom.rs`, marked `[CUSTOM]`)**: Toggleable Lobby mutators (*Bomb Kick*, *2× Hyper Loot*, *Mega Start*, *Arcade Callouts / Bot Banter / Quick Taunts `1–4` / Post-Match Awards*) or one-click **Pure 2002** mode.
 
 ## Controls
 
@@ -17,7 +18,7 @@ A **100% pure Rust + WebAssembly** browser restoration of the classic early-2000
 | --- | --- | --- | --- |
 | Move | `Arrow Keys` or `WASD` | `Arrow Keys` | `W A S D` |
 | Plant Bomb | `Space` | `Space` | `Left Shift` / `E` / `Q` |
-| Chat / Pause / Mute | `Enter` / `P` or `Esc` / `M` | `Enter` / `P` or `Esc` / `M` | — |
+| Chat / Taunts / Pause / Mute | `Enter` / `1–4` / `P` or `Esc` / `M` | `Enter` / `1–4` / `P` or `Esc` / `M` | — |
 
 ## Quick Start
 

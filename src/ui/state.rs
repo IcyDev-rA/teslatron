@@ -5,6 +5,8 @@ use web_sys::{Document, Element, HtmlCanvasElement};
 use crate::config::{
     bot_face_preset, default_seat_suit, Difficulty, FaceConfig, SuitColor, FACE_COUNT, SUIT_PRESETS,
 };
+// [CUSTOM FEATURE] Toggleable lobby custom mutators & arcade polish
+use crate::custom::CustomRules;
 use crate::entities::SeatConfig;
 use crate::maps::{MapId, MapVoteBox, MapVoteOutcome};
 use crate::profile::UserProfile;
@@ -48,6 +50,8 @@ pub struct RoomState {
     pub duration_mins: u32, // 4 (Arcade) or 20 (Classic 2000s applet)
     pub sudden_death: bool,
     pub auto_return_lobby: bool,
+    /// [CUSTOM FEATURE] Toggleable custom mutators (Bomb Kick, Hyper Loot, Mega Start, Arcade Polish).
+    pub custom_rules: CustomRules,
     pub seats: Vec<SeatConfig>,
     pub chat: Vec<ChatMessage>,
     next_seat_id: u32,
@@ -81,6 +85,7 @@ impl RoomState {
             duration_mins: 4,
             sudden_death: true,
             auto_return_lobby: false,
+            custom_rules: CustomRules::default(),
             seats: vec![host],
             chat: vec![ChatMessage {
                 is_system: true,
@@ -256,6 +261,61 @@ impl RoomState {
             .map(|s| s.difficulty)
             .max()
             .unwrap_or(self.difficulty)
+    }
+
+    /// [CUSTOM FEATURE] Toggles an individual custom mutator or resets to pure classic 2002 rules.
+    pub fn toggle_custom_rule(&mut self, rule: &str) {
+        match rule {
+            "kick" => {
+                self.custom_rules.kick_bombs = !self.custom_rules.kick_bombs;
+                self.push_chat(
+                    true,
+                    None,
+                    format!(
+                        "[CUSTOM] Bomb Kick {}.",
+                        if self.custom_rules.kick_bombs { "ON" } else { "OFF" }
+                    ),
+                );
+            }
+            "loot" => {
+                self.custom_rules.hyper_loot = !self.custom_rules.hyper_loot;
+                self.push_chat(
+                    true,
+                    None,
+                    format!(
+                        "[CUSTOM] Hyper Loot (2x drops) {}.",
+                        if self.custom_rules.hyper_loot { "ON" } else { "OFF" }
+                    ),
+                );
+            }
+            "mega" => {
+                self.custom_rules.mega_start = !self.custom_rules.mega_start;
+                self.push_chat(
+                    true,
+                    None,
+                    format!(
+                        "[CUSTOM] Mega Start (3 Bombs / 4 Range / 3 Speed) {}.",
+                        if self.custom_rules.mega_start { "ON" } else { "OFF" }
+                    ),
+                );
+            }
+            "polish" => {
+                self.custom_rules.arcade_polish = !self.custom_rules.arcade_polish;
+                self.push_chat(
+                    true,
+                    None,
+                    format!(
+                        "[CUSTOM] Callouts, Bot Banter & Quick Taunts {}.",
+                        if self.custom_rules.arcade_polish { "ON" } else { "OFF" }
+                    ),
+                );
+            }
+            "classic" => {
+                self.custom_rules = CustomRules::pure_classic();
+                self.push_chat(true, None, "Pure Classic 2002 rules active (all custom features OFF).".into());
+            }
+            _ => {}
+        }
     }
 
     pub fn toggle_vote_for_active(&mut self, map: MapId) {
