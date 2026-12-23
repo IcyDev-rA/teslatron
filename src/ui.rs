@@ -541,7 +541,7 @@ impl App {
                     btn.set_inner_html(&format!(
                         "{} <span>{}</span>",
                         speaker_icon_svg(next),
-                        if next { "SFX" } else { "Mute" }
+                        if next { "SFX: ON" } else { "SFX: OFF" }
                     ));
                 }
             }
@@ -558,7 +558,7 @@ impl App {
             "toggle-demo-pause" => {
                 self.demo_paused = !self.demo_paused;
                 if let Some(btn) = self.doc.get_element_by_id("demo-pause-btn") {
-                    btn.set_text_content(Some(if self.demo_paused { "Resume BG" } else { "Pause BG" }));
+                    btn.set_text_content(Some(if self.demo_paused { "Resume" } else { "Pause" }));
                 }
             }
             "lobby-set-max" => {
@@ -1058,9 +1058,6 @@ impl App {
                     <span class="xp-title-text">{win_title}</span>
                   </div>
                   <div class="xp-title-controls">
-                    <button type="button" class="xp-sfx-pill" id="xp-sfx-btn" data-action="toggle-sfx" title="Toggle Retro Web Audio SFX">
-                      {spk} <span>{sfx_lbl}</span>
-                    </button>
                     <button type="button" class="xp-win-btn" data-action="nav" data-val="title" title="Main Menu">_</button>
                     <button type="button" class="xp-win-btn" data-action="nav" data-val="lobby" title="Match Lobby">□</button>
                     <button type="button" class="xp-win-btn close" data-action="win-close" title="Back / Exit Match">×</button>
@@ -1071,10 +1068,13 @@ impl App {
 
                 <div class="xp-statusbar">
                   <div class="xp-status-left">
-                    <span>Rust WebAssembly Applet</span>
+                    <span>Java Applet Window</span>
                   </div>
                   <div class="xp-status-right">
-                    <span>{status_right}</span>
+                    <span class="xp-status-pane">{status_right}</span>
+                    <button type="button" class="xp-sfx-btn" id="xp-sfx-btn" data-action="toggle-sfx" title="Toggle Retro Web Audio SFX">
+                      {spk} <span>{sfx_lbl}</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1084,7 +1084,7 @@ impl App {
             logo = ROBOT_LOGO_SVG,
             win_title = escape_html(&win_title),
             spk = speaker_icon_svg(sound_on),
-            sfx_lbl = if sound_on { "SFX" } else { "Mute" },
+            sfx_lbl = if sound_on { "SFX: ON" } else { "SFX: OFF" },
             status_right = escape_html(&status_right),
         ));
 
@@ -1100,7 +1100,7 @@ impl App {
     }
 
     // -------------------------------------------------------------------------
-    // SCREEN 1: REIMAGINED 2001 ARCADE TITLE SCREEN
+    // SCREEN 1: AUTHENTIC 2000s JAVA APPLET TITLE SCREEN
     // -------------------------------------------------------------------------
     fn render_title_screen(&mut self, body: &Element) {
         let suit = self.profile.suit_color();
@@ -1109,65 +1109,84 @@ impl App {
         let wins = self.profile.stats.wins;
         let kos = self.profile.stats.eliminations;
         let tier = get_rank_tier(rating);
+        let dark_bg = format!(
+            "rgb({},{},{})",
+            ((suit.primary[0] as f32) * 0.62) as u8,
+            ((suit.primary[1] as f32) * 0.62) as u8,
+            ((suit.primary[2] as f32) * 0.62) as u8,
+        );
 
         body.set_inner_html(&format!(
             r##"
-            <div class="title-screen">
-              <canvas class="title-bg-canvas" id="title-bg-canvas" width="715" height="605"></canvas>
-              <div class="title-scrim"></div>
-
-              <div class="title-foreground">
-                <div class="title-header-logo">
-                  <img src="./assets/images/classic-logo.svg" alt="TESLATRON" class="title-logo-img" />
-                  <span class="title-ribbon">Ninja Games Arcade · Rust WebAssembly Edition</span>
+            <div class="title-applet-screen">
+              <div class="title-banner-bar">
+                <img src="./assets/images/classic-logo.svg" alt="TESLATRON" class="title-logo-img" />
+                <div class="title-banner-meta">
+                  <div><strong>Ninja Games Classic Arcade</strong> · Est. 2000</div>
+                  <div>4 Classic Arenas · 35,937 Face Combos · 100% Rust/WASM</div>
                 </div>
+              </div>
 
-                <div class="title-center-grid">
-                  <div class="title-menu-stack">
-                    <button type="button" class="btn-arcade-primary" data-action="nav" data-val="lobby">
-                      PLAY ARENA &raquo;
-                    </button>
-                    <button type="button" class="btn-arcade-primary" style="background:linear-gradient(180deg,#1c8c38 0%,#126927 100%);" data-action="quick-match">
-                      QUICK 4P MATCH &raquo;
-                    </button>
-                    <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="lab">
-                      CHARACTER LAB (Face &amp; Suit)
-                    </button>
-                    <div class="title-menu-row">
-                      <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="manual">HOW TO PLAY</button>
-                      <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="about">HALL OF FAME</button>
+              <div class="title-main-split">
+                <div class="title-left-col">
+                  <div class="title-menu-panel">
+                    <div class="applet-panel-head"><span>Main Menu</span></div>
+                    <div class="title-menu-body">
+                      <button type="button" class="btn-arcade-primary" data-action="nav" data-val="lobby">
+                        PLAY ARENA &raquo;
+                      </button>
+                      <button type="button" class="btn-arcade-green" data-action="quick-match">
+                        QUICK 4P MATCH &raquo;
+                      </button>
+                      <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="lab">
+                        CHARACTER LAB
+                      </button>
+                      <div class="title-menu-row">
+                        <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="manual">HOW TO PLAY</button>
+                        <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="about">HALL OF FAME</button>
+                      </div>
                     </div>
                   </div>
 
-                  <div class="title-profile-box">
-                    <div class="title-id-card" style="background:{card_bg}; border-color:#000000;">
-                      <div class="title-id-name">
-                        <span>{pname}</span>
-                        <span class="rank-pill" style="background:{rcol};">{rank}</span>
+                  <div class="title-id-wrap">
+                    <div class="applet-panel-head"><span>Pilot Card</span><span class="head-sub">{rating} pts</span></div>
+                    <div class="title-id-inner">
+                      <div class="title-id-card" style="background:{dark_bg};">
+                        <div class="title-id-name">
+                          <span>{pname}</span>
+                          <span class="rank-pill" style="background:{rcol};">{rank}</span>
+                        </div>
+                        <div class="title-id-body">
+                          <canvas class="title-id-face" id="title-face-canvas" width="58" height="78"></canvas>
+                          <canvas class="title-id-robot" id="title-robot-canvas" width="64" height="92"></canvas>
+                        </div>
                       </div>
-                      <div class="title-id-body">
-                        <canvas class="title-id-face" id="title-face-canvas" width="58" height="78"></canvas>
-                        <canvas class="title-id-robot" id="title-robot-canvas" width="64" height="92"></canvas>
+                      <div class="title-rank-strip">
+                        <span><strong>{wins}</strong> Wins · <strong>{kos}</strong> KOs</span>
+                        <button type="button" class="btn-mini" data-action="nav" data-val="lab">Edit &raquo;</button>
                       </div>
                     </div>
-                    <div class="title-rank-strip">
-                      <span><strong>{rating} pts</strong></span>
-                      <span>{wins}W · {kos} KOs</span>
-                    </div>
-                    <button type="button" class="btn-mini" style="width:100%; padding:5px;" data-action="nav" data-val="lab">
-                      Customize Face &amp; Suit &raquo;
-                    </button>
                   </div>
                 </div>
 
-                <div class="title-ticker">
-                  <span>★ ARROWS / WASD: Move &nbsp; ★ SPACE: Bomb &nbsp; ★ ENTER: Speech Bubbles &nbsp; ★ P: Pause</span>
-                  <button type="button" class="btn-mini" id="demo-pause-btn" data-action="toggle-demo-pause">Pause BG</button>
+                <div class="title-demo-panel">
+                  <div class="applet-panel-head">
+                    <span>Live Arena Preview (Standard)</span>
+                    <button type="button" class="btn-mini" id="demo-pause-btn" data-action="toggle-demo-pause" style="padding:0 6px; font-size:10px;">Pause</button>
+                  </div>
+                  <div class="title-demo-stage">
+                    <canvas class="title-demo-canvas" id="title-bg-canvas" width="715" height="605"></canvas>
+                  </div>
                 </div>
+              </div>
+
+              <div class="title-controls-bar">
+                <span><strong>Controls:</strong> Arrows / WASD Move &nbsp;|&nbsp; Space: Plant Bomb &nbsp;|&nbsp; Enter: Speech Bubble &nbsp;|&nbsp; P / Esc: Pause</span>
+                <span>Target: <strong>Tesla God</strong> (2250+ pts)</span>
               </div>
             </div>
             "##,
-            card_bg = suit.card_bg,
+            dark_bg = dark_bg,
             pname = escape_html(&self.profile.name),
             rcol = tier.color,
             rank = escape_html(tier.title),
@@ -1349,7 +1368,7 @@ impl App {
                   <div class="applet-panel" style="flex:1;">
                     <div class="applet-panel-head">
                       <span>Players ({cur}/{max})</span>
-                      <span style="font-weight:400; color:#555;">Sharp Applet Roster</span>
+                      <span class="head-sub">Click bot face/color to edit</span>
                     </div>
                     <div class="applet-panel-body">
                       <div class="lobby-seats-list">{seats_html}</div>
@@ -1361,7 +1380,7 @@ impl App {
                   <div class="applet-panel">
                     <div class="applet-panel-head">
                       <span>Select Classic Map</span>
-                      <span style="font-weight:400; color:#555;">{map_desc}</span>
+                      <span class="head-sub">{map_desc}</span>
                     </div>
                     <div class="applet-panel-body">
                       <div class="map-grid-2x2">{map_cards}</div>
@@ -1856,9 +1875,9 @@ impl App {
                 <div class="applet-panel">
                   <div class="applet-panel-head">
                     <span>Classic Legends &amp; Your Standing</span>
-                    <span style="font-weight:400; color:#555;">GlobalFun Era Tribute</span>
+                    <span class="head-sub">GlobalFun Era Tribute</span>
                   </div>
-                  <div style="overflow-x:auto;">
+                  <div class="hof-table-wrap">
                     <table class="hof-table">
                       <thead>
                         <tr><th>#</th><th>Pilot</th><th>Rank</th><th>Rating</th><th>W / KO</th></tr>
