@@ -3,13 +3,16 @@ use serde::{Deserialize, Serialize};
 pub const GRID_W: usize = 13;
 pub const GRID_H: usize = 11;
 
-/// Native retro pixel-art tile grid size (33x33 matching original Ninja Games / teslatron.se)
+/// Native retro pixel-art tile size from original graphics sheet (33x33)
 pub const SPRITE_PX: u32 = 33;
 
 /// Rendered tile size on the main arena canvas (55px -> 715x605)
 pub const TILE_SIZE: f64 = 55.0;
 pub const GAME_WIDTH: u32 = (GRID_W as u32) * 55;
 pub const GAME_HEIGHT: u32 = (GRID_H as u32) * 55;
+
+/// Number of authentic faces in faces.gif (991x41, 33 columns x 30px + 1px border)
+pub const FACE_COUNT: u8 = 33;
 
 pub const MATCH_DURATION: f64 = 4.0 * 60.0;
 pub const COUNTDOWN_SECONDS: f64 = 3.0;
@@ -19,8 +22,10 @@ pub const BOMB_FUSE: f64 = 2.5;
 pub const CHAIN_DELAY: f64 = 0.065;
 pub const EXPLOSION_DURATION: f64 = 0.52;
 pub const INVULNERABILITY_DURATION: f64 = 2.0;
+pub const HURT_ZAP_DURATION: f64 = 0.48;
+pub const DEATH_ANIM_DURATION: f64 = 0.65;
 pub const VICTORY_RETURN_DELAY: f64 = 4.0;
-pub const BLOCK_POP_DURATION: f64 = 0.28;
+pub const BLOCK_POP_DURATION: f64 = 0.30;
 
 pub const START_BOMBS: u8 = 1;
 pub const MAX_BOMBS: u8 = 7;
@@ -72,15 +77,6 @@ impl Direction {
     pub fn is_vertical(self) -> bool {
         matches!(self, Direction::Up | Direction::Down)
     }
-
-    pub fn index(self) -> usize {
-        match self {
-            Direction::Down => 0,
-            Direction::Up => 1,
-            Direction::Left => 2,
-            Direction::Right => 3,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,17 +85,6 @@ pub enum PowerUpType {
     Lightning,
     Boot,
     Heart,
-}
-
-impl PowerUpType {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            PowerUpType::Bomb => "bomb",
-            PowerUpType::Lightning => "lightning",
-            PowerUpType::Boot => "boot",
-            PowerUpType::Heart => "heart",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,78 +120,71 @@ impl Difficulty {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Palette {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub suit: &'static str,
-    pub suit_light: &'static str,
-    pub suit_dark: &'static str,
-    pub card_bg: &'static str,
-    pub card_border: &'static str,
+/// Customizable robot suit color — works with both classic presets and any custom RGB hex!
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuitColor {
+    pub label: String,
+    pub hex: String,
+    pub primary: [u8; 3],
+    pub dark: [u8; 3],
+    pub card_bg: String,
+    pub card_border: String,
 }
 
-pub const PLAYER_PALETTES: [Palette; 5] = [
-    Palette {
-        id: "green",
-        label: "Green",
-        suit: "#1d9e38",
-        suit_light: "#45d45e",
-        suit_dark: "#106422",
-        card_bg: "#1c7c34",
-        card_border: "#0d441b",
-    },
-    Palette {
-        id: "blue",
-        label: "Blue",
-        suit: "#1c3fe6",
-        suit_light: "#4f76ff",
-        suit_dark: "#0f228f",
-        card_bg: "#1a2ee0",
-        card_border: "#0d1980",
-    },
-    Palette {
-        id: "red",
-        label: "Red",
-        suit: "#df1b1b",
-        suit_light: "#ff5247",
-        suit_dark: "#8c0d0d",
-        card_bg: "#d81e1e",
-        card_border: "#7c0f0f",
-    },
-    Palette {
-        id: "magenta",
-        label: "Magenta",
-        suit: "#e81bb0",
-        suit_light: "#ff66d4",
-        suit_dark: "#960d71",
-        card_bg: "#e81bb0",
-        card_border: "#820b62",
-    },
-    Palette {
-        id: "yellow",
-        label: "Yellow",
-        suit: "#e6d318",
-        suit_light: "#fff666",
-        suit_dark: "#9b8809",
-        card_bg: "#e2d21a",
-        card_border: "#7a7009",
-    },
+impl SuitColor {
+    pub fn from_hex(hex: &str, label: &str) -> Self {
+        let primary = parse_hex_rgb(hex).unwrap_or([0x1d, 0x9e, 0x38]);
+        let dark = [
+            ((primary[0] as f32) * 0.44).round() as u8,
+            ((primary[1] as f32) * 0.44).round() as u8,
+            ((primary[2] as f32) * 0.44).round() as u8,
+        ];
+        let card_r = ((primary[0] as f32) * 0.90).round() as u8;
+        let card_g = ((primary[1] as f32) * 0.90).round() as u8;
+        let card_b = ((primary[2] as f32) * 0.90).round() as u8;
+        let border_r = ((primary[0] as f32) * 0.48).round() as u8;
+        let border_g = ((primary[1] as f32) * 0.48).round() as u8;
+        let border_b = ((primary[2] as f32) * 0.48).round() as u8;
+
+        Self {
+            label: label.to_string(),
+            hex: format!("#{:02x}{:02x}{:02x}", primary[0], primary[1], primary[2]),
+            primary,
+            dark,
+            card_bg: format!("#{:02x}{:02x}{:02x}", card_r, card_g, card_b),
+            card_border: format!("#{:02x}{:02x}{:02x}", border_r, border_g, border_b),
+        }
+    }
+}
+
+pub fn parse_hex_rgb(hex: &str) -> Option<[u8; 3]> {
+    let s = hex.trim().trim_start_matches('#');
+    if s.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+    Some([r, g, b])
+}
+
+/// 10 classic & vibrant preset suit colors (first 5 match the 5-player Teslatron roster)
+pub const SUIT_PRESETS: [(&str, &str); 10] = [
+    ("Green", "#1ea338"),
+    ("Blue", "#1c3fe6"),
+    ("Red", "#df1b1b"),
+    ("Magenta", "#e81bb0"),
+    ("Yellow", "#e6d318"),
+    ("Cyan", "#14b8d4"),
+    ("Orange", "#f07418"),
+    ("Purple", "#8e2be2"),
+    ("White", "#d8e2e8"),
+    ("Charcoal", "#485258"),
 ];
 
-pub fn palette_by_id(id: &str) -> Palette {
-    PLAYER_PALETTES
-        .iter()
-        .copied()
-        .find(|p| p.id == id)
-        .unwrap_or(PLAYER_PALETTES[0])
-}
-
-pub fn palette_index(id: &str) -> usize {
-    PLAYER_PALETTES
-        .iter()
-        .position(|p| p.id == id)
-        .unwrap_or(0)
+pub fn default_seat_suit(index: usize) -> SuitColor {
+    let (label, hex) = SUIT_PRESETS[index % SUIT_PRESETS.len()];
+    SuitColor::from_hex(hex, label)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -225,38 +203,43 @@ pub const SPAWN_POINTS: [SpawnPoint; 5] = [
     SpawnPoint { x: 6, y: 6, dir: Direction::Down },
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AvatarRecipe {
-    pub skin: String,
-    pub hair_style: String,
-    pub hair_color: String,
-    pub eyes: String,
-    pub mouth: String,
-    pub shirt: String,
-    pub accessory: String,
+/// Authentic 3-part mix-and-match Ninja Games face (each index 0..33 from faces.gif)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FaceConfig {
+    pub top: u8, // Hair / hat / forehead (y: 1..15)
+    pub mid: u8, // Eyes / glasses / nose (y: 15..25)
+    pub bot: u8, // Mouth / beard / chin / shirt (y: 25..40)
 }
 
-pub fn avatar_preset(index: usize) -> AvatarRecipe {
-    let presets: [(&str, &str, &str, &str, &str, &str, &str); 8] = [
-        ("#f5b855", "spiky", "#221c18", "normal", "smirk", "#d42266", "none"),
-        ("#f2a83b", "slick", "#1a1a1a", "wide", "grin", "#e02424", "collar"),
-        ("#f5c77e", "bun", "#f5cc27", "lashes", "smile", "#f0f4ff", "none"),
-        ("#ebad4b", "crown", "#e6cf22", "shades", "flat", "#2b5ce0", "crown"),
-        ("#f2c179", "tall", "#d92818", "normal", "buck", "#222222", "none"),
-        ("#d88c52", "afro", "#261810", "normal", "grin", "#1da144", "none"),
-        ("#f7d2a8", "mohawk", "#18a8e8", "shades", "smirk", "#6a28cc", "none"),
-        ("#e8a86b", "bob", "#542818", "wide", "smile", "#e87818", "collar"),
-    ];
-    let p = presets[index % presets.len()];
-    AvatarRecipe {
-        skin: p.0.into(),
-        hair_style: p.1.into(),
-        hair_color: p.2.into(),
-        eyes: p.3.into(),
-        mouth: p.4.into(),
-        shirt: p.5.into(),
-        accessory: p.6.into(),
+impl FaceConfig {
+    pub fn matched(idx: u8) -> Self {
+        let i = idx % FACE_COUNT;
+        Self { top: i, mid: i, bot: i }
     }
+
+    pub fn normalized(self) -> Self {
+        Self {
+            top: self.top % FACE_COUNT,
+            mid: self.mid % FACE_COUNT,
+            bot: self.bot % FACE_COUNT,
+        }
+    }
+}
+
+pub fn bot_face_preset(seat_index: usize) -> FaceConfig {
+    // Classic fun Ninja Games presets for bots
+    const BOT_FACES: [(u8, u8, u8); 8] = [
+        (0, 0, 0),
+        (5, 5, 16),
+        (9, 10, 18),
+        (13, 18, 13),
+        (17, 17, 17),
+        (3, 3, 3),
+        (4, 1, 7),
+        (31, 31, 31),
+    ];
+    let (t, m, b) = BOT_FACES[seat_index % BOT_FACES.len()];
+    FaceConfig { top: t, mid: m, bot: b }
 }
 
 pub const GUEST_ADJECTIVES: [&str; 16] = [

@@ -9,10 +9,10 @@ use web_sys::{
     KeyboardEvent, MouseEvent, Window,
 };
 
-use crate::artwork::{speaker_icon_svg, wordmark_svg, HERO_ARENA_SVG, PLAY_BANNER_SVG, ROBOT_LOGO_SVG};
+use crate::artwork::{speaker_icon_svg, PLAY_BANNER_SVG, ROBOT_LOGO_SVG};
 use crate::config::{
-    avatar_preset, get_rank_title, AvatarRecipe, Difficulty, Palette, PowerUpType, GAME_HEIGHT,
-    GAME_WIDTH, MAX_BOMBS, PLAYER_PALETTES,
+    bot_face_preset, default_seat_suit, get_rank_title, Difficulty, Direction, FaceConfig,
+    PowerUpType, SuitColor, FACE_COUNT, GAME_HEIGHT, GAME_WIDTH, MAX_BOMBS, SUIT_PRESETS,
 };
 use crate::entities::SeatConfig;
 use crate::game::{Game, GameEvent, PlayerInputState};
@@ -120,8 +120,8 @@ struct CreateForm {
 
 struct CustomizerDraft {
     name: String,
-    preferred_color: String,
-    avatar: AvatarRecipe,
+    suit_hex: String,
+    face: FaceConfig,
 }
 
 struct RosterItemDom {
@@ -167,8 +167,15 @@ impl App {
         let doc = window.document().expect("document");
         let root = doc.get_element_by_id("app").expect("#app element");
 
-        let atlas = SpriteAtlas::build(&doc);
+        let mut atlas = SpriteAtlas::build(&doc);
+        // Pre-warm the 5 default classic suit colors
+        for i in 0..5 {
+            atlas.ensure_robot_set(&doc, &default_seat_suit(i));
+        }
+
         let profile = UserProfile::load();
+        atlas.ensure_robot_set(&doc, &profile.suit_color());
+
         let sound = SoundEngine::new(profile.sound_enabled);
         let now = window.performance().map(|p| p.now()).unwrap_or(0.0);
 
@@ -209,7 +216,6 @@ impl App {
     }
 
     fn attach_listeners(app: &Rc<RefCell<Self>>, window: &Window, doc: &Document, root: &Element) {
-        // Delegated click handler on document
         {
             let app_ref = Rc::clone(app);
             let cb = Closure::<dyn FnMut(MouseEvent)>::new(move |ev: MouseEvent| {
@@ -220,8 +226,6 @@ impl App {
             let _ = doc.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
             cb.forget();
         }
-
-        // Delegated input handler on root
         {
             let app_ref = Rc::clone(app);
             let cb = Closure::<dyn FnMut(Event)>::new(move |ev: Event| {
@@ -232,8 +236,6 @@ impl App {
             let _ = root.add_event_listener_with_callback("input", cb.as_ref().unchecked_ref());
             cb.forget();
         }
-
-        // Delegated change handler on root
         {
             let app_ref = Rc::clone(app);
             let cb = Closure::<dyn FnMut(Event)>::new(move |ev: Event| {
@@ -244,8 +246,6 @@ impl App {
             let _ = root.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref());
             cb.forget();
         }
-
-        // Delegated submit handler on root (for lobby & match chat)
         {
             let app_ref = Rc::clone(app);
             let cb = Closure::<dyn FnMut(Event)>::new(move |ev: Event| {
@@ -256,8 +256,6 @@ impl App {
             let _ = root.add_event_listener_with_callback("submit", cb.as_ref().unchecked_ref());
             cb.forget();
         }
-
-        // Keyboard keydown
         {
             let app_ref = Rc::clone(app);
             let cb = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
@@ -291,8 +289,6 @@ impl App {
             let _ = window.add_event_listener_with_callback("keydown", cb.as_ref().unchecked_ref());
             cb.forget();
         }
-
-        // Keyboard keyup
         {
             let app_ref = Rc::clone(app);
             let cb = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
@@ -303,8 +299,6 @@ impl App {
             let _ = window.add_event_listener_with_callback("keyup", cb.as_ref().unchecked_ref());
             cb.forget();
         }
-
-        // Window blur -> release stuck keys
         {
             let app_ref = Rc::clone(app);
             let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
@@ -366,7 +360,6 @@ impl App {
             }
         }
 
-        // Process game events (audio, roster, logs, match end, auto-return)
         let mut should_return_lobby = false;
         let mut roster_dirty = false;
         let mut chat_dirty = false;
@@ -410,7 +403,6 @@ impl App {
             return;
         }
 
-        // Render active canvas
         if let (Some(ref game), Some(ref canvas)) = (&self.active_match, &self.match_canvas) {
             render_game(canvas, game, &self.atlas);
         } else if let (Some(ref demo), Some(ref canvas)) = (&self.demo_game, &self.demo_canvas) {
@@ -419,14 +411,13 @@ impl App {
     }
 
     // -------------------------------------------------------------------------
-    // Event Handling (Single Clean Delegation Hub)
+    // Event Delegation
     // -------------------------------------------------------------------------
     fn handle_click(&mut self, ev: &MouseEvent) {
         let Some(target) = ev.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
             return;
         };
 
-        // Close account dropdown if clicking outside header-right
         if self.account_menu_open && target.closest(".header-right").ok().flatten().is_none() {
             self.account_menu_open = false;
             self.render_account_dropdown();
@@ -492,8 +483,8 @@ impl App {
                 self.render_account_dropdown();
                 self.customizer_draft = Some(CustomizerDraft {
                     name: self.profile.name.clone(),
-                    preferred_color: self.profile.preferred_color.clone(),
-                    avatar: self.profile.avatar.clone(),
+                    suit_hex: self.profile.suit_hex.clone(),
+                    face: self.profile.face,
                 });
                 self.render_customizer_modal();
             }
@@ -509,66 +500,60 @@ impl App {
             }
             "cust-suit" => {
                 if let Some(ref mut d) = self.customizer_draft {
-                    d.preferred_color = val;
+                    d.suit_hex = val;
                 }
+                self.sound.play_ui_click();
                 self.render_customizer_modal();
             }
-            "cust-hair" => {
+            "cust-part" => {
+                // val format: "top:+1" / "mid:-1" / "bot:+1"
+                if let Some((part, delta_s)) = val.split_once(':') {
+                    let delta: i32 = delta_s.parse().unwrap_or(0);
+                    if let Some(ref mut d) = self.customizer_draft {
+                        let step = |cur: u8| -> u8 {
+                            ((cur as i32 + delta).rem_euclid(FACE_COUNT as i32)) as u8
+                        };
+                        match part {
+                            "top" => d.face.top = step(d.face.top),
+                            "mid" => d.face.mid = step(d.face.mid),
+                            "bot" => d.face.bot = step(d.face.bot),
+                            _ => {}
+                        }
+                    }
+                    self.sound.play_ui_click();
+                    self.render_customizer_modal();
+                }
+            }
+            "cust-match-face" => {
                 if let Some(ref mut d) = self.customizer_draft {
-                    d.avatar.hair_style = val;
+                    d.face = FaceConfig::matched(d.face.top);
                 }
+                self.sound.play_ui_click();
                 self.render_customizer_modal();
             }
-            "cust-hair-col" => {
-                if let Some(ref mut d) = self.customizer_draft {
-                    d.avatar.hair_color = val;
-                }
-                self.render_customizer_modal();
-            }
-            "cust-skin" => {
-                if let Some(ref mut d) = self.customizer_draft {
-                    d.avatar.skin = val;
-                }
-                self.render_customizer_modal();
-            }
-            "cust-eyes" => {
-                if let Some(ref mut d) = self.customizer_draft {
-                    d.avatar.eyes = val;
-                }
-                self.render_customizer_modal();
-            }
-            "cust-mouth" => {
-                if let Some(ref mut d) = self.customizer_draft {
-                    d.avatar.mouth = val;
-                }
-                self.render_customizer_modal();
-            }
-            "cust-shirt" => {
-                if let Some(ref mut d) = self.customizer_draft {
-                    d.avatar.shirt = val;
-                }
-                self.render_customizer_modal();
-            }
-            "cust-random" => {
+            "cust-random-face" => {
                 let mut rng = Rng::from_entropy();
-                let skins = ["#f7d2a8", "#f5c77e", "#f5b855", "#e8a86b", "#d88c52", "#a86438"];
-                let hairs = ["spiky", "slick", "bun", "crown", "tall", "afro", "mohawk", "bob"];
-                let hair_cols = ["#1a1a1a", "#542818", "#d92818", "#f5cc27", "#18a8e8", "#e6cf22", "#9c28cc"];
-                let eyes = ["normal", "wide", "lashes", "shades"];
-                let mouths = ["smirk", "grin", "smile", "buck", "flat"];
-                let shirts = ["#d42266", "#e02424", "#2b5ce0", "#1da144", "#e87818", "#6a28cc", "#f0f4ff", "#222222"];
                 if let Some(ref mut d) = self.customizer_draft {
-                    d.avatar = AvatarRecipe {
-                        skin: skins[rng.gen_range(skins.len())].into(),
-                        hair_style: hairs[rng.gen_range(hairs.len())].into(),
-                        hair_color: hair_cols[rng.gen_range(hair_cols.len())].into(),
-                        eyes: eyes[rng.gen_range(eyes.len())].into(),
-                        mouth: mouths[rng.gen_range(mouths.len())].into(),
-                        shirt: shirts[rng.gen_range(shirts.len())].into(),
-                        accessory: if rng.next_f64() < 0.35 { "collar" } else { "none" }.into(),
+                    d.face = FaceConfig {
+                        top: rng.gen_range(FACE_COUNT as usize) as u8,
+                        mid: rng.gen_range(FACE_COUNT as usize) as u8,
+                        bot: rng.gen_range(FACE_COUNT as usize) as u8,
                     };
-                    d.preferred_color = PLAYER_PALETTES[rng.gen_range(PLAYER_PALETTES.len())].id.into();
                 }
+                self.sound.play_ui_click();
+                self.render_customizer_modal();
+            }
+            "cust-random-all" => {
+                let mut rng = Rng::from_entropy();
+                if let Some(ref mut d) = self.customizer_draft {
+                    d.face = FaceConfig {
+                        top: rng.gen_range(FACE_COUNT as usize) as u8,
+                        mid: rng.gen_range(FACE_COUNT as usize) as u8,
+                        bot: rng.gen_range(FACE_COUNT as usize) as u8,
+                    };
+                    d.suit_hex = SUIT_PRESETS[rng.gen_range(SUIT_PRESETS.len())].1.to_string();
+                }
+                self.sound.play_ui_click();
                 self.render_customizer_modal();
             }
             "cust-save" => {
@@ -577,20 +562,22 @@ impl App {
                     if !clean.is_empty() {
                         self.profile.name = clean.to_string();
                     }
-                    self.profile.preferred_color = draft.preferred_color;
-                    self.profile.avatar = draft.avatar;
+                    self.profile.suit_hex = draft.suit_hex;
+                    self.profile.face = draft.face.normalized();
                     self.profile.save();
 
-                    let wanted_pal = self.profile.preferred_palette();
+                    let wanted_suit = self.profile.suit_color();
+                    self.atlas.ensure_robot_set(&self.doc, &wanted_suit);
+
                     if let Some(ref mut room) = self.room {
                         if let Some(host) = room.seats.first_mut() {
-                            let old_pal = host.palette;
+                            let old_suit = host.suit.clone();
                             host.name = self.profile.name.clone();
-                            host.avatar = self.profile.avatar.clone();
-                            host.palette = wanted_pal;
+                            host.face = self.profile.face;
+                            host.suit = wanted_suit.clone();
                             for seat in room.seats.iter_mut().skip(1) {
-                                if seat.palette.id == wanted_pal.id {
-                                    seat.palette = old_pal;
+                                if seat.suit.primary == wanted_suit.primary {
+                                    seat.suit = old_suit.clone();
                                 }
                             }
                         }
@@ -602,12 +589,12 @@ impl App {
             "randomize-guest" => {
                 let fresh = UserProfile::random();
                 self.profile.name = fresh.name.clone();
-                self.profile.avatar = fresh.avatar.clone();
+                self.profile.face = fresh.face;
                 self.profile.save();
                 if let Some(ref mut room) = self.room {
                     if let Some(host) = room.seats.first_mut() {
                         host.name = fresh.name;
-                        host.avatar = fresh.avatar;
+                        host.face = fresh.face;
                     }
                 }
                 self.account_menu_open = false;
@@ -747,6 +734,13 @@ impl App {
                     d.name = inp.value();
                 }
             }
+            "cust-color-picker" => {
+                let hex = inp.value();
+                if let Some(ref mut d) = self.customizer_draft {
+                    d.suit_hex = hex;
+                }
+                self.paint_customizer_previews();
+            }
             _ => {}
         }
     }
@@ -758,6 +752,11 @@ impl App {
                 self.create_form.difficulty = Difficulty::from_str(&inp.value());
             } else if inp.id() == "sudden-death-chk" {
                 self.create_form.sudden_death = inp.checked();
+            } else if inp.id() == "cust-color-picker" {
+                if let Some(ref mut d) = self.customizer_draft {
+                    d.suit_hex = inp.value();
+                }
+                self.render_customizer_modal();
             }
         } else if let Ok(sel) = target.dyn_into::<HtmlSelectElement>() {
             if sel.id() == "lobby-map-select" {
@@ -828,6 +827,9 @@ impl App {
         local_p2: bool,
         bots: usize,
     ) {
+        let host_suit = self.profile.suit_color();
+        self.atlas.ensure_robot_set(&self.doc, &host_suit);
+
         let host = SeatConfig {
             id: 1,
             name: self.profile.name.clone(),
@@ -835,8 +837,8 @@ impl App {
             is_host: true,
             local_player_index: Some(0),
             difficulty,
-            palette: self.profile.preferred_palette(),
-            avatar: self.profile.avatar.clone(),
+            suit: host_suit,
+            face: self.profile.face,
         };
         self.room = Some(RoomState {
             name: name.to_string(),
@@ -862,13 +864,15 @@ impl App {
         }
     }
 
-    fn next_free_palette(seats: &[SeatConfig]) -> Palette {
-        let used: HashSet<&str> = seats.iter().map(|s| s.palette.id).collect();
-        PLAYER_PALETTES
-            .iter()
-            .copied()
-            .find(|p| !used.contains(p.id))
-            .unwrap_or(PLAYER_PALETTES[0])
+    fn next_free_suit(seats: &[SeatConfig]) -> SuitColor {
+        let used: HashSet<[u8; 3]> = seats.iter().map(|s| s.suit.primary).collect();
+        for i in 0..SUIT_PRESETS.len() {
+            let candidate = default_seat_suit(i);
+            if !used.contains(&candidate.primary) {
+                return candidate;
+            }
+        }
+        default_seat_suit(seats.len())
     }
 
     fn add_bot_to_room(&mut self) {
@@ -876,7 +880,7 @@ impl App {
         if room.seats.len() >= room.max_players {
             return;
         }
-        let palette = Self::next_free_palette(&room.seats);
+        let suit = Self::next_free_suit(&room.seats);
         let prefix = match room.difficulty {
             Difficulty::Ruthless => "Ruthless Bot",
             Difficulty::Smart => "Smart Bot",
@@ -889,7 +893,7 @@ impl App {
         let bot_name = format!("{prefix} {num}");
         let seat_id = room.next_seat_id;
         room.next_seat_id += 1;
-        let avatar = avatar_preset(room.seats.len());
+        let face = bot_face_preset(room.seats.len());
         room.seats.push(SeatConfig {
             id: seat_id,
             name: bot_name.clone(),
@@ -897,8 +901,8 @@ impl App {
             is_host: false,
             local_player_index: None,
             difficulty: room.difficulty,
-            palette,
-            avatar,
+            suit: suit.clone(),
+            face,
         });
         room.chat.push(ChatMessage {
             is_system: true,
@@ -906,6 +910,7 @@ impl App {
             text: format!("{bot_name} was added to the room."),
             time: now_time_string(),
         });
+        self.atlas.ensure_robot_set(&self.doc, &suit);
     }
 
     fn add_local_p2(&mut self) {
@@ -916,7 +921,7 @@ impl App {
         if room.seats.iter().any(|s| s.local_player_index == Some(1)) {
             return;
         }
-        let palette = Self::next_free_palette(&room.seats);
+        let suit = Self::next_free_suit(&room.seats);
         let seat_id = room.next_seat_id;
         room.next_seat_id += 1;
         room.seats.push(SeatConfig {
@@ -926,8 +931,8 @@ impl App {
             is_host: false,
             local_player_index: Some(1),
             difficulty: room.difficulty,
-            palette,
-            avatar: avatar_preset(1),
+            suit: suit.clone(),
+            face: bot_face_preset(1),
         });
         room.chat.push(ChatMessage {
             is_system: true,
@@ -935,6 +940,7 @@ impl App {
             text: "Player 2 (WASD + Shift/E) joined the room.".into(),
             time: now_time_string(),
         });
+        self.atlas.ensure_robot_set(&self.doc, &suit);
     }
 
     fn remove_seat(&mut self, seat_id: u32) {
@@ -977,6 +983,11 @@ impl App {
 
         if let Some(body) = self.doc.body() {
             let _ = body.class_list().add_1("in-match");
+        }
+
+        let room_seats = self.room.as_ref().unwrap().seats.clone();
+        for s in &room_seats {
+            self.atlas.ensure_robot_set(&self.doc, &s.suit);
         }
 
         let room = self.room.as_ref().unwrap();
@@ -1090,7 +1101,7 @@ impl App {
             card.set_class_name("roster-card");
             let _ = card.set_attribute(
                 "style",
-                &format!("background:{}; border-color:{};", p.palette.card_bg, p.palette.card_border),
+                &format!("background:{}; border-color:{};", p.suit.card_bg, p.suit.card_border),
             );
 
             let make_meter = |key: &str| -> String {
@@ -1108,7 +1119,7 @@ impl App {
             card.set_inner_html(&format!(
                 r#"<div class="roster-name-bar">{name}</div>
                    <div class="roster-card-inner">
-                     <canvas class="roster-avatar-canvas" width="48" height="64"></canvas>
+                     <canvas class="roster-avatar-canvas" width="58" height="78"></canvas>
                      <div class="roster-meters">{b}{l}{h}</div>
                    </div>"#,
                 name = escape_html(&p.name),
@@ -1123,7 +1134,7 @@ impl App {
                 .unwrap()
                 .dyn_into()
                 .unwrap();
-            self.atlas.render_avatar(&self.doc, &p.avatar, &av_canvas, false);
+            self.atlas.render_face(&self.doc, &p.face, &av_canvas, false);
 
             if let Ok(icons) = card.query_selector_all(".meter-icon-canvas") {
                 for i in 0..icons.length() {
@@ -1134,7 +1145,7 @@ impl App {
                             "lightning" => &self.atlas.mini_lightning,
                             _ => &self.atlas.mini_heart,
                         };
-                        draw_canvas_fit(&el, src);
+                        draw_canvas_centered(&el, src);
                     }
                 }
             }
@@ -1158,7 +1169,7 @@ impl App {
             if !p.alive && item.was_alive {
                 item.was_alive = false;
                 let _ = item.card.class_list().add_1("dead");
-                self.atlas.render_avatar(&self.doc, &p.avatar, &item.avatar_canvas, true);
+                self.atlas.render_face(&self.doc, &p.face, &item.avatar_canvas, true);
             }
             if let Ok(segs) = item.card.query_selector_all(".meter-seg") {
                 for i in 0..segs.length() {
@@ -1242,8 +1253,7 @@ impl App {
             <div class="site-shell">
               <header class="site-header">
                 <a href="#home" class="brand-link" data-action="nav" data-val="home" aria-label="Teslatron Home">
-                  {logo}
-                  {wordmark}
+                  <img src="./assets/images/classic-logo.svg" alt="TESLATRON" class="brand-wordmark" style="height:36px;" />
                 </a>
                 <nav class="site-nav" aria-label="Main navigation">
                   <button type="button" class="nav-btn {h_act}" data-action="nav" data-val="home">home</button>
@@ -1256,7 +1266,7 @@ impl App {
                     <span>{sfx_lbl}</span>
                   </button>
                   <button type="button" class="account-btn" data-action="toggle-account-menu">
-                    <canvas class="account-avatar-mini" id="header-avatar-canvas" width="24" height="32"></canvas>
+                    <canvas class="account-avatar-mini" id="header-avatar-canvas" width="29" height="39"></canvas>
                     <span>{pname}</span>
                     <span class="account-caret">▼</span>
                   </button>
@@ -1275,8 +1285,6 @@ impl App {
             <div id="modal-slot"></div>
             <div id="match-slot"></div>
             "##,
-            logo = ROBOT_LOGO_SVG,
-            wordmark = wordmark_svg("brand-wordmark"),
             h_act = if self.view == View::Home { "active" } else { "" },
             p_act = if play_active { "active" } else { "" },
             a_act = if self.view == View::About { "active" } else { "" },
@@ -1290,7 +1298,7 @@ impl App {
             .get_element_by_id("header-avatar-canvas")
             .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
         {
-            self.atlas.render_avatar(&self.doc, &self.profile.avatar, &av, false);
+            self.atlas.render_face(&self.doc, &self.profile.face, &av, false);
         }
 
         self.render_account_dropdown();
@@ -1347,14 +1355,16 @@ impl App {
             r##"
             <section class="card hero-card">
               <div class="hero-left">
-                {wordmark}
+                <img src="./assets/images/classic-logo.svg" alt="TESLATRON" class="hero-wordmark" />
                 <p class="hero-copy">
                   Teslatron is a Bomberman-style multiplayer game where you plant bombs, dodge explosions,
                   and outsmart your opponents on your quest to become the Teslatron God!
                 </p>
                 <button type="button" class="btn-action" data-action="nav" data-val="play">play now &raquo;</button>
               </div>
-              <div class="hero-right">{hero}</div>
+              <div class="hero-right hero-right-fade">
+                <img src="./assets/images/arena.svg" alt="Teslatron Arena" class="hero-img-fit" />
+              </div>
             </section>
 
             <div class="home-lower-grid">
@@ -1385,19 +1395,19 @@ impl App {
                     </div>
                     <div class="powerups-row">
                       <div class="powerup-item">
-                        <canvas class="powerup-icon-canvas" data-pu="bomb" width="33" height="33"></canvas>
+                        <canvas class="powerup-icon-canvas" data-pu="bomb" width="33" height="32"></canvas>
                         <span class="powerup-label">extra<br/>bomb</span>
                       </div>
                       <div class="powerup-item">
-                        <canvas class="powerup-icon-canvas" data-pu="lightning" width="33" height="33"></canvas>
+                        <canvas class="powerup-icon-canvas" data-pu="lightning" width="33" height="32"></canvas>
                         <span class="powerup-label">longer<br/>blasts</span>
                       </div>
                       <div class="powerup-item">
-                        <canvas class="powerup-icon-canvas" data-pu="boot" width="33" height="33"></canvas>
+                        <canvas class="powerup-icon-canvas" data-pu="boot" width="33" height="32"></canvas>
                         <span class="powerup-label">speed<br/>boost</span>
                       </div>
                       <div class="powerup-item">
-                        <canvas class="powerup-icon-canvas" data-pu="heart" width="33" height="33"></canvas>
+                        <canvas class="powerup-icon-canvas" data-pu="heart" width="33" height="32"></canvas>
                         <span class="powerup-label">extra<br/>life</span>
                       </div>
                     </div>
@@ -1426,16 +1436,14 @@ impl App {
                       <button type="button" class="quick-action" data-action="preset-start" data-val="4">Local 2-Player Couch Match &raquo;</button>
                     </div>
                     <div class="quick-row">
-                      <span class="quick-meta">Name, retro face &amp; robot suit color</span>
-                      <button type="button" class="quick-action" data-action="open-customizer">Customize your robot &amp; face &raquo;</button>
+                      <span class="quick-meta">35,937 face combos &amp; custom RGB suit color</span>
+                      <button type="button" class="quick-action" data-action="open-customizer">Customize your face &amp; suit &raquo;</button>
                     </div>
                   </div>
                 </div>
               </section>
             </div>
             "##,
-            wordmark = wordmark_svg("hero-wordmark"),
-            hero = HERO_ARENA_SVG,
             rank = escape_html(rank),
             wins = wins,
             kos = kos,
@@ -1450,7 +1458,7 @@ impl App {
                         "heart" => PowerUpType::Heart,
                         _ => PowerUpType::Lightning,
                     };
-                    draw_canvas_fit(&c, self.atlas.powerup_sprite(kind));
+                    draw_canvas_fit(&c, self.atlas.powerup_sprite(kind, 0));
                 }
             }
         }
@@ -1646,15 +1654,15 @@ impl App {
                 seats_html.push_str(&format!(
                     r#"<div class="seat-card">
                       <div class="seat-avatar-frame">
-                        <canvas class="seat-avatar-canvas" data-seat-idx="{i}" width="60" height="80"></canvas>
+                        <canvas class="seat-avatar-canvas" data-seat-idx="{i}" width="58" height="78"></canvas>
                         <span class="seat-color-dot" style="background:{col};" title="{lbl} suit"></span>
                       </div>
                       <div class="seat-name">{num} {name}{p2_tag}</div>
                       {role}
                     </div>"#,
                     i = i,
-                    col = seat.palette.suit,
-                    lbl = seat.palette.label,
+                    col = seat.suit.hex,
+                    lbl = escape_html(&seat.suit.label),
                     num = i + 1,
                     name = escape_html(&seat.name),
                     p2_tag = p2_tag,
@@ -1664,7 +1672,7 @@ impl App {
                 seats_html.push_str(&format!(
                     r#"<div class="seat-card">
                       <div class="seat-avatar-frame">
-                        <canvas class="seat-avatar-canvas" data-open-seat="true" width="60" height="80"></canvas>
+                        <canvas class="seat-avatar-canvas" data-open-seat="true" width="58" height="78"></canvas>
                       </div>
                       <div class="seat-name" style="font-weight:400; color:#49473f;">{} open seat</div>
                     </div>"#,
@@ -1774,7 +1782,7 @@ impl App {
                 if let Some(c) = nodes.item(i).and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok()) {
                     if let Ok(idx) = c.get_attribute("data-seat-idx").unwrap_or_default().parse::<usize>() {
                         if let Some(seat) = room.seats.get(idx) {
-                            self.atlas.render_avatar(&self.doc, &seat.avatar, &c, false);
+                            self.atlas.render_face(&self.doc, &seat.face, &c, false);
                         }
                     }
                 }
@@ -1810,14 +1818,19 @@ impl App {
                 </p>
                 <h2>100% Rust + WebAssembly Restoration</h2>
                 <p>
-                  This restoration is engineered completely in <strong>Rust</strong> compiled to <strong>WebAssembly</strong>
-                  (<code>wasm32-unknown-unknown</code> + <code>wasm-bindgen</code> + <code>web-sys</code>): the 60Hz arena
-                  simulation, all four classic Ninja Games maps (<strong>Standard</strong>, <strong>One Passage</strong>,
-                  <strong>Walls</strong>, and <strong>Hearts</strong>), tactical danger-aware BFS Bot AI, 2.5D pixel-art
-                  sprite atlas, Canvas 2D renderer, Web Audio SFX synthesizer, and full lobby UI all run directly inside WASM.
+                  This open preservation build is engineered completely in <strong>Rust</strong> compiled to
+                  <strong>WebAssembly</strong> (<code>wasm32-unknown-unknown</code> + <code>wasm-bindgen</code> +
+                  <code>web-sys</code>) with the classic sprites, 3-part mix-and-match face customizer (35,937
+                  combinations), custom RGB robot suit recoloring, all four classic Ninja Games maps
+                  (<strong>Standard</strong>, <strong>One Passage</strong>, <strong>Walls</strong>, and
+                  <strong>Hearts</strong>), tactical BFS bots, local 2-player support, and synthesized retro Web Audio SFX.
                 </p>
-                <div style="margin-top:8px;">
+                <div style="margin-top:4px;">
                   <button type="button" class="btn-action" data-action="nav" data-val="play">play now &raquo;</button>
+                </div>
+                <div class="about-gallery">
+                  <img src="./assets/images/ninja-games.gif" alt="Ninja Games original logo" />
+                  <img src="./assets/images/teslatron-original.png" alt="Original Teslatron title card" />
                 </div>
               </div>
             </section>
@@ -1825,7 +1838,10 @@ impl App {
         );
     }
 
-    fn render_customizer_modal(&self) {
+    // -------------------------------------------------------------------------
+    // 3-Part Ninja Games Face Mixer + Custom RGB Suit Color Modal
+    // -------------------------------------------------------------------------
+    fn render_customizer_modal(&mut self) {
         let Some(slot) = self.doc.get_element_by_id("modal-slot") else {
             return;
         };
@@ -1834,44 +1850,12 @@ impl App {
             return;
         };
 
-        let skins = ["#f7d2a8", "#f5c77e", "#f5b855", "#e8a86b", "#d88c52", "#a86438"];
-        let hairs = ["spiky", "slick", "bun", "crown", "tall", "afro", "mohawk", "bob"];
-        let hair_cols = ["#1a1a1a", "#542818", "#d92818", "#f5cc27", "#18a8e8", "#e6cf22", "#9c28cc"];
-        let eyes = ["normal", "wide", "lashes", "shades"];
-        let mouths = ["smirk", "grin", "smile", "buck", "flat"];
-        let shirts = ["#d42266", "#e02424", "#2b5ce0", "#1da144", "#e87818", "#6a28cc", "#f0f4ff", "#222222"];
-
-        let swatches = |action: &str, items: &[&str], active: &str| -> String {
-            items
-                .iter()
-                .map(|&c| {
-                    format!(
-                        r#"<button type="button" class="swatch-btn {sel}" style="background:{c};" data-action="{action}" data-val="{c}"></button>"#,
-                        sel = if active == c { "selected" } else { "" },
-                    )
-                })
-                .collect()
-        };
-        let pills = |action: &str, items: &[&str], active: &str| -> String {
-            items
-                .iter()
-                .map(|&s| {
-                    format!(
-                        r#"<button type="button" class="pill-btn {sel}" data-action="{action}" data-val="{s}">{s}</button>"#,
-                        sel = if active == s { "selected" } else { "" },
-                    )
-                })
-                .collect()
-        };
-        let suit_swatches: String = PLAYER_PALETTES
+        let suit_swatches: String = SUIT_PRESETS
             .iter()
-            .map(|p| {
+            .map(|(lbl, hex)| {
                 format!(
-                    r#"<button type="button" class="swatch-btn {sel}" style="background:{bg};" title="{lbl}" data-action="cust-suit" data-val="{id}"></button>"#,
-                    sel = if draft.preferred_color == p.id { "selected" } else { "" },
-                    bg = p.suit,
-                    lbl = p.label,
-                    id = p.id,
+                    r#"<button type="button" class="swatch-btn {sel}" style="background:{hex};" title="{lbl}" data-action="cust-suit" data-val="{hex}"></button>"#,
+                    sel = if draft.suit_hex.eq_ignore_ascii_case(hex) { "selected" } else { "" },
                 )
             })
             .collect();
@@ -1881,44 +1865,64 @@ impl App {
             <div class="modal-backdrop" id="customizer-backdrop" data-action="backdrop-close-customizer">
               <div class="modal-card" role="dialog" aria-label="Customize Profile">
                 <div class="card-header">
-                  <h2>customize robot &amp; face</h2>
+                  <h2>customize face &amp; robot suit</h2>
                   <button type="button" class="text-link-btn" data-action="close-customizer">✕ close</button>
                 </div>
                 <div class="card-body">
                   <div class="customizer-grid">
                     <div class="customizer-preview-col">
-                      <canvas class="customizer-avatar-big" id="cust-avatar-canvas" width="96" height="128"></canvas>
-                      <canvas class="customizer-robot-preview" id="cust-robot-canvas" width="66" height="80"></canvas>
-                      <button type="button" class="btn-secondary" data-action="cust-random" style="width:100%;">randomize</button>
+                      <canvas class="customizer-avatar-big" id="cust-avatar-canvas" width="116" height="156"></canvas>
+                      <div class="customizer-robot-strip">
+                        <canvas id="cust-robot-down" width="62" height="92" style="width:46px; height:69px;"></canvas>
+                        <canvas id="cust-robot-win" width="64" height="92" style="width:48px; height:69px;"></canvas>
+                      </div>
+                      <button type="button" class="btn-secondary" data-action="cust-random-all" style="width:100%;">randomize all</button>
                     </div>
+
                     <div>
-                      <div class="form-field" style="margin-bottom:12px;">
+                      <div class="form-field" style="margin-bottom:14px;">
                         <label class="form-label" for="cust-name-input">display name</label>
                         <input type="text" id="cust-name-input" class="text-input" maxlength="20" value="{name}" />
                       </div>
-                      <div class="form-field" style="margin-bottom:12px;">
-                        <span class="form-label">robot suit color</span>
-                        <div class="swatch-row">{suits}</div>
+
+                      <div class="form-field" style="margin-bottom:16px;">
+                        <span class="form-label">robot suit color (presets or custom)</span>
+                        <div class="swatch-row" style="align-items:center;">
+                          {suits}
+                          <label class="custom-color-wrap" title="Pick any custom RGB suit color">
+                            <input type="color" id="cust-color-picker" class="custom-color-input" value="{suit_hex}" />
+                            <span>custom</span>
+                          </label>
+                        </div>
                       </div>
-                      <div class="form-field" style="margin-bottom:10px;">
-                        <span class="form-label">hair / headgear</span>
-                        <div class="pill-row">{hair_p}</div>
-                      </div>
-                      <div class="form-field" style="margin-bottom:10px;">
-                        <span class="form-label">hair color &amp; skin tone</span>
-                        <div class="swatch-row" style="margin-bottom:6px;">{hair_c}</div>
-                        <div class="swatch-row">{skin_c}</div>
-                      </div>
-                      <div class="form-field" style="margin-bottom:10px;">
-                        <span class="form-label">eyes &amp; expression</span>
-                        <div class="pill-row" style="margin-bottom:6px;">{eye_p}</div>
-                        <div class="pill-row">{mouth_p}</div>
-                      </div>
+
                       <div class="form-field" style="margin-bottom:14px;">
-                        <span class="form-label">shirt</span>
-                        <div class="swatch-row">{shirt_c}</div>
+                        <span class="form-label">mix &amp; match face parts (33 × 33 × 33)</span>
+                        <div class="face-stepper-row">
+                          <span class="face-stepper-label">Hair / Hat</span>
+                          <button type="button" class="face-stepper-btn" data-action="cust-part" data-val="top:-1">&lsaquo;</button>
+                          <span class="face-stepper-val">{top_n} / {fc}</span>
+                          <button type="button" class="face-stepper-btn" data-action="cust-part" data-val="top:+1">&rsaquo;</button>
+                        </div>
+                        <div class="face-stepper-row">
+                          <span class="face-stepper-label">Eyes / Shades</span>
+                          <button type="button" class="face-stepper-btn" data-action="cust-part" data-val="mid:-1">&lsaquo;</button>
+                          <span class="face-stepper-val">{mid_n} / {fc}</span>
+                          <button type="button" class="face-stepper-btn" data-action="cust-part" data-val="mid:+1">&rsaquo;</button>
+                        </div>
+                        <div class="face-stepper-row">
+                          <span class="face-stepper-label">Mouth / Shirt</span>
+                          <button type="button" class="face-stepper-btn" data-action="cust-part" data-val="bot:-1">&lsaquo;</button>
+                          <span class="face-stepper-val">{bot_n} / {fc}</span>
+                          <button type="button" class="face-stepper-btn" data-action="cust-part" data-val="bot:+1">&rsaquo;</button>
+                        </div>
+                        <div style="display:flex; gap:8px; margin-top:10px;">
+                          <button type="button" class="btn-secondary" data-action="cust-match-face">match full face</button>
+                          <button type="button" class="btn-secondary" data-action="cust-random-face">shuffle face parts</button>
+                        </div>
                       </div>
-                      <div style="display:flex; gap:10px; justify-content:flex-end;">
+
+                      <div style="display:flex; gap:10px; justify-content:flex-end; padding-top:6px; border-top:1px solid #e6dfd0;">
                         <button type="button" class="btn-secondary" data-action="close-customizer">cancel</button>
                         <button type="button" class="btn-action" data-action="cust-save" style="padding:8px 20px;">save profile</button>
                       </div>
@@ -1930,30 +1934,46 @@ impl App {
             "##,
             name = escape_html(&draft.name),
             suits = suit_swatches,
-            hair_p = pills("cust-hair", &hairs, &draft.avatar.hair_style),
-            hair_c = swatches("cust-hair-col", &hair_cols, &draft.avatar.hair_color),
-            skin_c = swatches("cust-skin", &skins, &draft.avatar.skin),
-            eye_p = pills("cust-eyes", &eyes, &draft.avatar.eyes),
-            mouth_p = pills("cust-mouth", &mouths, &draft.avatar.mouth),
-            shirt_c = swatches("cust-shirt", &shirts, &draft.avatar.shirt),
+            suit_hex = escape_html(&draft.suit_hex),
+            top_n = (draft.face.top % FACE_COUNT) + 1,
+            mid_n = (draft.face.mid % FACE_COUNT) + 1,
+            bot_n = (draft.face.bot % FACE_COUNT) + 1,
+            fc = FACE_COUNT,
         ));
+
+        self.paint_customizer_previews();
+    }
+
+    fn paint_customizer_previews(&mut self) {
+        let Some(ref draft) = self.customizer_draft else {
+            return;
+        };
+        let face = draft.face;
+        let suit = SuitColor::from_hex(&draft.suit_hex, "Custom");
+        self.atlas.ensure_robot_set(&self.doc, &suit);
 
         if let Some(av) = self
             .doc
             .get_element_by_id("cust-avatar-canvas")
             .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
         {
-            self.atlas.render_avatar(&self.doc, &draft.avatar, &av, false);
+            self.atlas.render_face(&self.doc, &face, &av, false);
         }
-        if let Some(rb) = self
-            .doc
-            .get_element_by_id("cust-robot-canvas")
-            .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
-        {
-            let sprite = self
-                .atlas
-                .robot_sprite(&draft.preferred_color, crate::config::Direction::Down, 0);
-            draw_canvas_fit(&rb, sprite);
+        if let Some(set) = self.atlas.get_robot_set(suit.primary) {
+            if let Some(rb) = self
+                .doc
+                .get_element_by_id("cust-robot-down")
+                .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
+            {
+                draw_canvas_fit(&rb, set.walk_frame(Direction::Down, 2));
+            }
+            if let Some(rw) = self
+                .doc
+                .get_element_by_id("cust-robot-win")
+                .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
+            {
+                draw_canvas_fit(&rw, &set.victory[1]);
+            }
         }
     }
 }
@@ -1966,6 +1986,28 @@ fn draw_canvas_fit(target: &HtmlCanvasElement, src: &HtmlCanvasElement) {
         let th = target.height() as f64;
         ctx.clear_rect(0.0, 0.0, tw, th);
         let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(src, 0.0, 0.0, tw, th);
+    }
+}
+
+fn draw_canvas_centered(target: &HtmlCanvasElement, src: &HtmlCanvasElement) {
+    if let Ok(Some(ctx_obj)) = target.get_context("2d") {
+        let ctx: web_sys::CanvasRenderingContext2d = ctx_obj.dyn_into().unwrap();
+        ctx.set_image_smoothing_enabled(false);
+        let tw = target.width() as f64;
+        let th = target.height() as f64;
+        let sw = src.width() as f64;
+        let sh = src.height() as f64;
+        let scale = (tw / sw).min(th / sh);
+        let dw = sw * scale;
+        let dh = sh * scale;
+        ctx.clear_rect(0.0, 0.0, tw, th);
+        let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
+            src,
+            (tw - dw) * 0.5,
+            (th - dh) * 0.5,
+            dw,
+            dh,
+        );
     }
 }
 

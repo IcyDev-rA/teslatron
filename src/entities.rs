@@ -1,7 +1,7 @@
 use crate::config::{
-    AvatarRecipe, Difficulty, Direction, Palette, PowerUpType, BASE_SPEED, BOMB_FUSE, CHAIN_DELAY,
-    EXPLOSION_DURATION, MAX_BOMBS, MAX_LIVES, MAX_RANGE, MAX_SPEED_LVL, SPEED_STEP, START_BOMBS,
-    START_LIVES, START_RANGE, START_SPEED_LVL,
+    Difficulty, Direction, FaceConfig, PowerUpType, SuitColor, BASE_SPEED, BOMB_FUSE, CHAIN_DELAY,
+    DEATH_ANIM_DURATION, EXPLOSION_DURATION, MAX_BOMBS, MAX_LIVES, MAX_RANGE, MAX_SPEED_LVL,
+    SPEED_STEP, START_BOMBS, START_LIVES, START_RANGE, START_SPEED_LVL,
 };
 
 #[derive(Debug, Clone)]
@@ -12,8 +12,8 @@ pub struct SeatConfig {
     pub is_host: bool,
     pub local_player_index: Option<u8>, // Some(0) = P1, Some(1) = P2, None = Bot
     pub difficulty: Difficulty,
-    pub palette: Palette,
-    pub avatar: AvatarRecipe,
+    pub suit: SuitColor,
+    pub face: FaceConfig,
 }
 
 #[derive(Debug, Clone)]
@@ -27,8 +27,8 @@ pub struct Player {
     pub id: u32,
     pub seat_index: usize,
     pub name: String,
-    pub palette: Palette,
-    pub avatar: AvatarRecipe,
+    pub suit: SuitColor,
+    pub face: FaceConfig,
     pub is_bot: bool,
     pub local_player_index: Option<u8>,
     pub difficulty: Difficulty,
@@ -47,6 +47,7 @@ pub struct Player {
 
     pub alive: bool,
     pub death_pos: Option<(f64, f64)>,
+    pub death_elapsed: f64,
     pub invuln_timer: f64,
     pub hurt_flash: f64,
     pub eliminations: u32,
@@ -55,13 +56,20 @@ pub struct Player {
 }
 
 impl Player {
-    pub fn from_seat(seat: &SeatConfig, seat_index: usize, sx: i32, sy: i32, dir: Direction, initial_delay: f64) -> Self {
+    pub fn from_seat(
+        seat: &SeatConfig,
+        seat_index: usize,
+        sx: i32,
+        sy: i32,
+        dir: Direction,
+        initial_delay: f64,
+    ) -> Self {
         Self {
             id: seat.id,
             seat_index,
             name: seat.name.clone(),
-            palette: seat.palette,
-            avatar: seat.avatar.clone(),
+            suit: seat.suit.clone(),
+            face: seat.face,
             is_bot: seat.is_bot,
             local_player_index: seat.local_player_index,
             difficulty: seat.difficulty,
@@ -77,6 +85,7 @@ impl Player {
             speed_level: START_SPEED_LVL,
             alive: true,
             death_pos: None,
+            death_elapsed: 0.0,
             invuln_timer: 0.0,
             hurt_flash: 0.0,
             eliminations: 0,
@@ -108,16 +117,23 @@ impl Player {
         }
     }
 
+    /// 5-frame ping-pong walk animation matching graphics.gif (frame 2 = standing neutral)
     pub fn walk_frame(&self) -> usize {
         if !self.is_moving {
-            return 0;
+            return 2;
         }
-        const CYCLE: [usize; 4] = [1, 0, 2, 0];
+        const CYCLE: [usize; 8] = [2, 1, 0, 1, 2, 3, 4, 3];
         CYCLE[(self.walk_phase as usize) % CYCLE.len()]
     }
 
+    /// 5-frame charred crumble death animation (0..4, rests permanently on crater frame 4)
+    pub fn death_frame(&self) -> usize {
+        let p = (self.death_elapsed / DEATH_ANIM_DURATION).clamp(0.0, 1.0);
+        ((p * 4.0).floor() as usize).min(4)
+    }
+
     pub fn is_blink_dim(&self) -> bool {
-        self.invuln_timer > 0.0 && ((self.invuln_timer * 14.0) as i32) % 2 == 0
+        self.invuln_timer > 0.0 && self.hurt_flash <= 0.0 && ((self.invuln_timer * 14.0) as i32) % 2 == 0
     }
 }
 
@@ -167,22 +183,18 @@ impl Bomb {
     pub fn sprite_index(&self) -> usize {
         let progress = 1.0 - self.fuse.max(0.0) / self.max_fuse;
         let freq = 4.0 + progress * 14.0;
-        let phase = ((self.max_fuse - self.fuse) * freq) as i32;
-        if phase % 2 == 0 {
-            0
-        } else if progress > 0.65 {
-            2
-        } else {
-            1
-        }
+        let phase = ((self.max_fuse - self.fuse) * freq) as usize;
+        // Cycle cleanly across the 3 authentic bomb blink frames (0, 1, 2, 1)
+        const SEQ: [usize; 4] = [0, 1, 2, 1];
+        SEQ[phase % 4]
     }
 
     pub fn scale(&self) -> f64 {
         let progress = 1.0 - self.fuse.max(0.0) / self.max_fuse;
-        if progress < 0.55 {
+        if progress < 0.60 {
             return 1.0;
         }
-        let pulse = ((self.max_fuse - self.fuse) * 26.0).sin() * 0.06 * ((progress - 0.55) / 0.45);
+        let pulse = ((self.max_fuse - self.fuse) * 24.0).sin() * 0.05 * ((progress - 0.60) / 0.40);
         1.0 + pulse
     }
 }
@@ -208,7 +220,14 @@ pub struct Explosion {
 }
 
 impl Explosion {
-    pub fn new(x: i32, y: i32, owner_id: u32, seed: u32, tiles: Vec<(i32, i32)>, rays: Vec<ExplosionRay>) -> Self {
+    pub fn new(
+        x: i32,
+        y: i32,
+        owner_id: u32,
+        seed: u32,
+        tiles: Vec<(i32, i32)>,
+        rays: Vec<ExplosionRay>,
+    ) -> Self {
         Self {
             x,
             y,
@@ -256,6 +275,10 @@ impl PowerUp {
                 self.freshly_spawned = false;
             }
         }
+    }
+
+    pub fn anim_frame(&self) -> usize {
+        ((self.age * 7.5) as usize) % 3
     }
 }
 

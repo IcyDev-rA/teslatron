@@ -1,8 +1,9 @@
 use crate::bot_ai::{decide_bot, DangerMap};
 use crate::config::{
-    avatar_preset, Difficulty, Direction, PowerUpType, Tile, CORNER_ASSIST, COUNTDOWN_SECONDS,
-    GO_DISPLAY_SECONDS, GRID_H, GRID_W, HITBOX_RADIUS, INVULNERABILITY_DURATION, MATCH_DURATION,
-    NAMEPLATE_SECONDS, PLAYER_PALETTES, POWERUP_DROP_CHANCE, SPAWN_POINTS, VICTORY_RETURN_DELAY,
+    bot_face_preset, default_seat_suit, Difficulty, Direction, PowerUpType, Tile, CORNER_ASSIST,
+    COUNTDOWN_SECONDS, GO_DISPLAY_SECONDS, GRID_H, GRID_W, HITBOX_RADIUS, HURT_ZAP_DURATION,
+    INVULNERABILITY_DURATION, MATCH_DURATION, NAMEPLATE_SECONDS, POWERUP_DROP_CHANCE, SPAWN_POINTS,
+    VICTORY_RETURN_DELAY,
 };
 use crate::entities::{Bomb, Explosion, ExplosionRay, Player, PowerUp, SeatConfig, Spark};
 use crate::maps::{Grid, MapId};
@@ -181,6 +182,11 @@ impl Game {
 
         // 2. Finished state
         if self.phase == GamePhase::Finished {
+            for p in &mut self.players {
+                if !p.alive {
+                    p.death_elapsed += dt;
+                }
+            }
             self.grid.update(dt);
             self.update_explosions(dt);
             self.update_sparks(dt);
@@ -197,6 +203,13 @@ impl Game {
                 }
             }
             return;
+        }
+
+        // Advance death crumble animations for eliminated players
+        for p in &mut self.players {
+            if !p.alive {
+                p.death_elapsed += dt;
+            }
         }
 
         // 3. Match timer & Sudden Death
@@ -646,7 +659,7 @@ impl Game {
         }
         self.players[victim_idx].lives = self.players[victim_idx].lives.saturating_sub(1);
         self.players[victim_idx].invuln_timer = INVULNERABILITY_DURATION;
-        self.players[victim_idx].hurt_flash = 0.25;
+        self.players[victim_idx].hurt_flash = HURT_ZAP_DURATION;
 
         if self.players[victim_idx].lives == 0 {
             let vx = self.players[victim_idx].x;
@@ -655,6 +668,7 @@ impl Game {
             let vname = self.players[victim_idx].name.clone();
             self.players[victim_idx].alive = false;
             self.players[victim_idx].death_pos = Some((vx, vy));
+            self.players[victim_idx].death_elapsed = 0.0;
 
             let mut attacker_name = None;
             if let Some(aid) = attacker_id {
@@ -860,8 +874,8 @@ pub fn demo_seats() -> Vec<SeatConfig> {
             is_host: false,
             local_player_index: None,
             difficulty: Difficulty::Smart,
-            palette: PLAYER_PALETTES[i],
-            avatar: avatar_preset(i),
+            suit: default_seat_suit(i),
+            face: bot_face_preset(i),
         })
         .collect()
 }

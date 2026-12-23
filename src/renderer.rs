@@ -16,14 +16,28 @@ pub fn render_game(canvas: &HtmlCanvasElement, game: &Game, atlas: &SpriteAtlas)
     let w = canvas.width() as f64;
     let h = canvas.height() as f64;
     let ts = w / (GRID_W as f64);
-    let overhang = (4.0 / (SPRITE_PX as f64)) * ts;
 
-    // 1. Mottled sand floor
+    // 1. Authentic 13x11 tile layer (sand, sand-under-wall 3D shadow, sand-under-block 3D shadow, walls, blocks)
     for y in 0..GRID_H {
         for x in 0..GRID_W {
-            let v = (x * 7 + y * 13) & 3;
+            let t = game.grid.tiles[y][x];
+            let sprite = match t {
+                Tile::Wall => &atlas.wall_tile,
+                Tile::Block => &atlas.block_tile,
+                Tile::Floor => {
+                    if y > 0 {
+                        match game.grid.tiles[y - 1][x] {
+                            Tile::Wall => &atlas.sand_under_wall,
+                            Tile::Block => &atlas.sand_under_block,
+                            Tile::Floor => &atlas.sand_tile,
+                        }
+                    } else {
+                        &atlas.sand_tile
+                    }
+                }
+            };
             let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
-                &atlas.floor_variants[v],
+                sprite,
                 (x as f64) * ts,
                 (y as f64) * ts,
                 ts,
@@ -32,100 +46,55 @@ pub fn render_game(canvas: &HtmlCanvasElement, game: &Game, atlas: &SpriteAtlas)
         }
     }
 
-    // 2. Sudden death pulse edge glow
+    // 2. Sudden death edge pulse
     if game.sudden_death_active {
         let pulse = 0.14 + (game.elapsed * 8.0).sin() * 0.08;
         ctx.set_fill_style_str(&format!("rgba(255, 60, 20, {pulse:.3})"));
-        ctx.fill_rect(0.0, 0.0, w, ts * 0.25);
-        ctx.fill_rect(0.0, h - ts * 0.25, w, ts * 0.25);
+        ctx.fill_rect(0.0, 0.0, w, ts * 0.22);
+        ctx.fill_rect(0.0, h - ts * 0.22, w, ts * 0.22);
     }
 
-    // 3. Persistent charred elimination craters
+    // 3. Persistent charred elimination craters & active 5-frame death crumble animations
     for p in &game.players {
         if !p.alive {
             if let Some((dx, dy)) = p.death_pos {
-                let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
-                    &atlas.death_crater,
-                    dx * ts,
-                    dy * ts,
-                    ts,
-                    ts,
-                );
-            }
-        }
-    }
-
-    // 4. Row-by-row 2.5D depth-sorted pass
-    for row in 0..GRID_H {
-        let row_i = row as i32;
-
-        // 4a. Walls & blue blocks with 2.5D drop shadows
-        for x in 0..GRID_W {
-            let t = game.grid.tiles[row][x];
-            if t == Tile::Wall || t == Tile::Block {
-                if row + 1 < GRID_H && game.grid.tiles[row + 1][x] == Tile::Floor {
-                    ctx.set_fill_style_str("rgba(20, 12, 4, 0.25)");
-                    ctx.fill_rect(
-                        (x as f64) * ts + 1.0,
-                        ((row + 1) as f64) * ts,
-                        ts - 1.0,
-                        overhang + 3.0,
-                    );
+                if let Some(set) = atlas.get_robot_set(p.suit.primary) {
+                    let sp = &set.death[p.death_frame()];
+                    draw_tall_robot_sprite(&ctx, sp, dx, dy, ts);
                 }
-                let sprite = if t == Tile::Wall {
-                    &atlas.wall_tile
-                } else {
-                    &atlas.block_tile
-                };
-                let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
-                    sprite,
-                    (x as f64) * ts,
-                    (row as f64) * ts,
-                    ts,
-                    ts + overhang,
-                );
             }
-        }
-
-        // 4b. Popping blue energy bubbles
-        for pop in &game.grid.pop_effects {
-            if pop.y == row_i {
-                draw_block_pop(&ctx, pop, ts);
-            }
-        }
-
-        // 4c. Power-ups
-        for pu in &game.powerups {
-            if pu.y == row_i {
-                draw_powerup(&ctx, pu, ts, atlas);
-            }
-        }
-
-        // 4d. Bombs
-        for bomb in &game.bombs {
-            if bomb.y == row_i {
-                draw_bomb(&ctx, bomb, ts, atlas);
-            }
-        }
-
-        // 4e. Living robots in this row sorted by fine Y
-        let mut row_players: Vec<&Player> = game
-            .players
-            .iter()
-            .filter(|p| p.alive && p.tile_y() == row_i)
-            .collect();
-        row_players.sort_by(|a, b| a.y.partial_cmp(&b.y).unwrap_or(std::cmp::Ordering::Equal));
-        for p in row_players {
-            draw_robot(&ctx, p, ts, atlas);
         }
     }
 
-    // 5. Electric lightning blasts
+    // 4. Popping blue block bubbles + sparkle bursts
+    for pop in &game.grid.pop_effects {
+        draw_block_pop(&ctx, pop, ts, atlas);
+    }
+
+    // 5. Animated power-up tiles (3 sparkle frames)
+    for pu in &game.powerups {
+        draw_powerup(&ctx, pu, ts, atlas);
+    }
+
+    // 6. Animated Tesla bombs (3 blink frames)
+    for bomb in &game.bombs {
+        draw_bomb(&ctx, bomb, ts, atlas);
+    }
+
+    // 7. Living robots depth-sorted by fine Y
+    let mut alive_players: Vec<&Player> = game.players.iter().filter(|p| p.alive).collect();
+    alive_players.sort_by(|a, b| a.y.partial_cmp(&b.y).unwrap_or(std::cmp::Ordering::Equal));
+    for p in alive_players {
+        let is_winner = game.phase == GamePhase::Finished && game.winner_id == Some(p.id);
+        draw_robot(&ctx, p, ts, game.elapsed, is_winner, atlas);
+    }
+
+    // 8. Authentic electric lightning blast sprites (center cross + directional beams)
     for ex in &game.explosions {
-        draw_explosion(&ctx, ex, ts, game.elapsed);
+        draw_explosion(&ctx, ex, ts, game.elapsed, atlas);
     }
 
-    // 6. Electric spark particles
+    // 9. Crisp electric spark particles
     if !game.sparks.is_empty() {
         ctx.save();
         for s in &game.sparks {
@@ -142,21 +111,21 @@ pub fn render_game(canvas: &HtmlCanvasElement, game: &Game, atlas: &SpriteAtlas)
         return;
     }
 
-    // 7. Start-of-match player nameplates
+    // 10. Start-of-match nameplates ('you' in yellow, bots in white)
     if game.nameplate_timer > 0.0 {
         let alpha = (game.nameplate_timer / 0.5).min(1.0);
         draw_nameplates(&ctx, game, ts, w, h, alpha);
     }
 
-    // 8. Top-left floating red hearts for primary human player
+    // 11. Top-left glossy 3D floating red hearts
     if let Some(p1) = game.primary_human() {
         draw_hud_hearts(&ctx, p1.lives, ts, atlas);
     }
 
-    // 9. Top-right bold outlined 4:00 countdown timer
+    // 12. Top-right bold outlined 4:00 countdown timer
     draw_hud_timer(&ctx, game.time_remaining, game.sudden_death_active, w, ts);
 
-    // 10. Center overlays (3..2..1..GO! & Victory)
+    // 13. Center overlays (3..2..1..GO! and Victory banner)
     if game.phase == GamePhase::Countdown {
         let num = (game.countdown_timer.ceil() as i32).max(1);
         draw_center_banner(&ctx, &num.to_string(), Some("get ready!"), w, h, ts, true);
@@ -184,13 +153,27 @@ pub fn render_map_preview(canvas: &HtmlCanvasElement, map_id: MapId, atlas: &Spr
 
     let cell_w = (canvas.width() as f64) / (GRID_W as f64);
     let cell_h = (canvas.height() as f64) / (GRID_H as f64);
-    let overhang = (4.0 / (SPRITE_PX as f64)) * cell_h;
 
     for y in 0..GRID_H {
         for x in 0..GRID_W {
-            let v = (x * 7 + y * 13) & 3;
+            let t = grid.tiles[y][x];
+            let sprite = match t {
+                Tile::Wall => &atlas.wall_tile,
+                Tile::Block => &atlas.block_tile,
+                Tile::Floor => {
+                    if y > 0 {
+                        match grid.tiles[y - 1][x] {
+                            Tile::Wall => &atlas.sand_under_wall,
+                            Tile::Block => &atlas.sand_under_block,
+                            Tile::Floor => &atlas.sand_tile,
+                        }
+                    } else {
+                        &atlas.sand_tile
+                    }
+                }
+            };
             let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
-                &atlas.floor_variants[v],
+                sprite,
                 (x as f64) * cell_w,
                 (y as f64) * cell_h,
                 cell_w,
@@ -199,79 +182,45 @@ pub fn render_map_preview(canvas: &HtmlCanvasElement, map_id: MapId, atlas: &Spr
         }
     }
 
-    for y in 0..GRID_H {
-        for x in 0..GRID_W {
-            let t = grid.tiles[y][x];
-            if t == Tile::Wall || t == Tile::Block {
-                if y + 1 < GRID_H && grid.tiles[y + 1][x] == Tile::Floor {
-                    ctx.set_fill_style_str("rgba(0,0,0,0.22)");
-                    ctx.fill_rect((x as f64) * cell_w, ((y + 1) as f64) * cell_h, cell_w, overhang + 2.0);
-                }
-                let sprite = if t == Tile::Wall { &atlas.wall_tile } else { &atlas.block_tile };
-                let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
-                    sprite,
-                    (x as f64) * cell_w,
-                    (y as f64) * cell_h,
-                    cell_w,
-                    cell_h + overhang,
-                );
-            }
-        }
-        for &(px, py, _) in &presets {
-            if py == y as i32 {
-                let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
-                    &atlas.heart_hud,
-                    (px as f64) * cell_w + cell_w * 0.12,
-                    (py as f64) * cell_h + cell_h * 0.14,
-                    cell_w * 0.76,
-                    cell_h * 0.72,
-                );
-            }
-        }
+    for &(px, py, _) in &presets {
+        let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
+            &atlas.heart_hud,
+            (px as f64) * cell_w + cell_w * 0.14,
+            (py as f64) * cell_h + cell_h * 0.16,
+            cell_w * 0.72,
+            cell_h * 0.66,
+        );
     }
 }
 
-fn draw_block_pop(ctx: &CanvasRenderingContext2d, pop: &PopEffect, ts: f64) {
-    let progress = 1.0 - pop.timer / pop.duration;
-    let cx = (pop.x as f64 + 0.5) * ts;
-    let cy = (pop.y as f64 + 0.5) * ts;
-    let radius = (ts * (0.42 * (1.0 - progress * 0.45))).max(2.0);
-    let alpha = (1.0 - progress).max(0.0);
-
-    ctx.save();
-    ctx.set_global_alpha(alpha);
-    if let Ok(grad) = ctx.create_radial_gradient(
-        cx - radius * 0.3,
-        cy - radius * 0.3,
-        radius * 0.1,
-        cx,
-        cy,
-        radius,
-    ) {
-        let _ = grad.add_color_stop(0.0, "#c8f5ff");
-        let _ = grad.add_color_stop(0.55, "#1995e3");
-        let _ = grad.add_color_stop(1.0, "#095fa6");
-        ctx.set_fill_style_canvas_gradient(&grad);
-    } else {
-        ctx.set_fill_style_str("#1995e3");
-    }
-    ctx.begin_path();
-    let _ = ctx.arc(cx, cy, radius, 0.0, std::f64::consts::TAU);
-    ctx.fill();
-    ctx.set_stroke_style_str("#9be8ff");
-    ctx.set_line_width(2.0);
-    ctx.stroke();
-    ctx.restore();
+fn draw_block_pop(ctx: &CanvasRenderingContext2d, pop: &PopEffect, ts: f64, atlas: &SpriteAtlas) {
+    let progress = (1.0 - pop.timer / pop.duration).clamp(0.0, 0.999);
+    let bubble_idx = ((progress * 3.0) as usize).min(2);
+    let sparkle_idx = ((progress * 6.0) as usize).min(5);
+    let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
+        &atlas.pop_bubbles[bubble_idx],
+        (pop.x as f64) * ts,
+        (pop.y as f64) * ts,
+        ts,
+        ts,
+    );
+    let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
+        &atlas.sparkles[sparkle_idx],
+        (pop.x as f64) * ts,
+        (pop.y as f64) * ts,
+        ts,
+        ts,
+    );
 }
 
 fn draw_powerup(ctx: &CanvasRenderingContext2d, pu: &PowerUp, ts: f64, atlas: &SpriteAtlas) {
-    let pulse = (pu.age * 5.5).sin() * 1.4;
+    let sprite = atlas.powerup_sprite(pu.kind, pu.anim_frame());
     let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
-        atlas.powerup_sprite(pu.kind),
+        sprite,
         (pu.x as f64) * ts,
-        (pu.y as f64) * ts + pulse,
+        (pu.y as f64) * ts,
         ts,
-        ts,
+        ts * (32.0 / 33.0),
     );
 }
 
@@ -285,121 +234,122 @@ fn draw_bomb(ctx: &CanvasRenderingContext2d, bomb: &Bomb, ts: f64, atlas: &Sprit
     let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(sprite, ox, oy, dw, dh);
 }
 
-fn draw_robot(ctx: &CanvasRenderingContext2d, player: &Player, ts: f64, atlas: &SpriteAtlas) {
-    let sprite = atlas.robot_sprite(player.palette.id, player.direction, player.walk_frame());
-    let dw = ts;
-    let dh = (40.0 / (SPRITE_PX as f64)) * ts;
-    let px = player.x * ts;
-    let py = player.y * ts - (dh - ts) + ts * 0.04;
+fn draw_tall_robot_sprite(
+    ctx: &CanvasRenderingContext2d,
+    sprite: &HtmlCanvasElement,
+    gx: f64,
+    gy: f64,
+    ts: f64,
+) {
+    let scale = ts / (SPRITE_PX as f64);
+    let dw = (sprite.width() as f64) * scale;
+    let dh = (sprite.height() as f64) * scale;
+    // Center horizontally in tile; align boots cleanly near bottom of tile while dome rises into tile above
+    let px = gx * ts + (ts - dw) * 0.5;
+    let py = gy * ts + ts - dh + ts * 0.04;
+    let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(sprite, px, py, dw, dh);
+}
+
+fn draw_robot(
+    ctx: &CanvasRenderingContext2d,
+    player: &Player,
+    ts: f64,
+    elapsed: f64,
+    is_winner: bool,
+    atlas: &SpriteAtlas,
+) {
+    let Some(set) = atlas.get_robot_set(player.suit.primary) else {
+        return;
+    };
+
+    let sprite = if is_winner {
+        // Authentic 3-frame cheering victory dance!
+        let f = ((elapsed * 7.0) as usize) % 3;
+        &set.victory[f]
+    } else if player.hurt_flash > 0.0 {
+        // Authentic 2-frame electrocuted cyan-outline zap animation!
+        let f = ((elapsed * 18.0) as usize) % 2;
+        &set.zap[f]
+    } else {
+        set.walk_frame(player.direction, player.walk_frame())
+    };
 
     ctx.save();
     if player.is_blink_dim() {
-        ctx.set_global_alpha(0.35);
+        ctx.set_global_alpha(0.38);
     }
-    if player.hurt_flash > 0.0 {
-        ctx.set_filter("brightness(1.9) saturate(1.4)");
-    }
-    let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(sprite, px, py, dw, dh);
+    draw_tall_robot_sprite(ctx, sprite, player.x, player.y, ts);
     ctx.restore();
 }
 
-fn draw_explosion(ctx: &CanvasRenderingContext2d, ex: &Explosion, ts: f64, elapsed: f64) {
+fn draw_explosion(
+    ctx: &CanvasRenderingContext2d,
+    ex: &Explosion,
+    ts: f64,
+    elapsed: f64,
+    atlas: &SpriteAtlas,
+) {
     let progress = ex.progress();
-    let alpha = if progress < 0.72 {
+    let alpha = if progress < 0.75 {
         1.0
     } else {
-        (1.0 - (progress - 0.72) / 0.28).max(0.0)
+        (1.0 - (progress - 0.75) / 0.25).max(0.0)
     };
-    let flicker = (elapsed * 26.0) as i32 + (ex.seed as i32);
+    let anim = ((elapsed * 18.0) as usize + ex.seed as usize) % 4;
 
     ctx.save();
     ctx.set_global_alpha(alpha);
-    ctx.set_line_cap("round");
-    ctx.set_line_join("round");
 
-    let cx = (ex.x as f64 + 0.5) * ts;
-    let cy = (ex.y as f64 + 0.5) * ts;
-
+    // Draw directional lightning beam tiles along each ray using the authentic 66x33 horizontal & 33x66 vertical beams!
     for ray in &ex.rays {
-        let end_x = ((ex.x + ray.dx * ray.length) as f64 + 0.5) * ts;
-        let end_y = ((ex.y + ray.dy * ray.length) as f64 + 0.5) * ts;
-        let segments = (ray.length * 4).max(4);
+        let beam_idx = (anim + if ray.vertical { 1 } else { 0 }) % 4;
+        for step in 1..=ray.length {
+            let tx = (ex.x + ray.dx * step) as f64;
+            let ty = (ex.y + ray.dy * step) as f64;
+            let half = ((step as usize + anim) % 2) as f64;
 
-        let build_pts = |amp: f64, salt: f64| -> Vec<(f64, f64)> {
-            let mut pts = Vec::with_capacity((segments + 1) as usize);
-            pts.push((cx, cy));
-            for i in 1..segments {
-                let t = (i as f64) / (segments as f64);
-                let bx = cx + (end_x - cx) * t;
-                let by = cy + (end_y - cy) * t;
-                let h = ((i as f64) * 19.7 + (flicker as f64) * 3.1 + salt * 7.3).sin();
-                let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
-                let jitter = sign * (0.45 + h.abs() * 0.55) * amp;
-                if ray.vertical {
-                    pts.push((bx + jitter, by));
-                } else {
-                    pts.push((bx, by + jitter));
-                }
+            if ray.vertical {
+                // Draw either top half or bottom half of the 33x66 vertical beam sprite
+                let _ = ctx
+                    .draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
+                        &atlas.beam_v[beam_idx],
+                        0.0,
+                        half * 33.0,
+                        33.0,
+                        33.0,
+                        tx * ts,
+                        ty * ts,
+                        ts,
+                        ts,
+                    );
+            } else {
+                // Draw either left half or right half of the 66x33 horizontal beam sprite
+                let _ = ctx
+                    .draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
+                        &atlas.beam_h[beam_idx],
+                        half * 33.0,
+                        0.0,
+                        33.0,
+                        33.0,
+                        tx * ts,
+                        ty * ts,
+                        ts,
+                        ts,
+                    );
             }
-            pts.push((end_x, end_y));
-            pts
-        };
-
-        let main_pts = build_pts(ts * 0.24, 1.0);
-        let branch_pts = build_pts(ts * 0.28, 2.0);
-
-        stroke_path(ctx, &main_pts, "#0a7cff", ts * 0.28);
-        stroke_path(ctx, &branch_pts, "#12a4ff", ts * 0.16);
-        stroke_path(ctx, &main_pts, "#47d4ff", ts * 0.17);
-        stroke_path(ctx, &main_pts, "#ffffff", ts * 0.085);
-        stroke_path(ctx, &branch_pts, "#e8fbff", ts * 0.055);
-    }
-
-    let core_r = ts * (0.42 - progress * 0.14);
-    ctx.set_fill_style_str("#189cff");
-    draw_star(ctx, cx, cy, 8, core_r * 1.15, core_r * 0.52, (flicker as f64) * 0.35);
-    ctx.fill();
-
-    ctx.set_fill_style_str("#ffffff");
-    draw_star(ctx, cx, cy, 8, core_r * 0.78, core_r * 0.34, (flicker as f64) * 0.35);
-    ctx.fill();
-
-    ctx.restore();
-}
-
-fn stroke_path(ctx: &CanvasRenderingContext2d, pts: &[(f64, f64)], color: &str, width: f64) {
-    ctx.set_stroke_style_str(color);
-    ctx.set_line_width(width.max(1.5));
-    ctx.begin_path();
-    ctx.move_to(pts[0].0, pts[0].1);
-    for &(x, y) in &pts[1..] {
-        ctx.line_to(x, y);
-    }
-    ctx.stroke();
-}
-
-fn draw_star(
-    ctx: &CanvasRenderingContext2d,
-    cx: f64,
-    cy: f64,
-    spikes: usize,
-    outer_r: f64,
-    inner_r: f64,
-    rot: f64,
-) {
-    ctx.begin_path();
-    for i in 0..(spikes * 2) {
-        let r = if i % 2 == 0 { outer_r } else { inner_r };
-        let a = (i as f64) * std::f64::consts::PI / (spikes as f64) + rot;
-        let x = cx + a.cos() * r;
-        let y = cy + a.sin() * r;
-        if i == 0 {
-            ctx.move_to(x, y);
-        } else {
-            ctx.line_to(x, y);
         }
     }
-    ctx.close_path();
+
+    // Center electric cross flash
+    let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
+        &atlas.blast_center[anim],
+        (ex.x as f64) * ts,
+        (ex.y as f64) * ts,
+        ts,
+        ts,
+    );
+
+    ctx.restore();
 }
 
 fn draw_nameplates(
@@ -460,11 +410,12 @@ fn draw_nameplates(
 }
 
 fn draw_hud_hearts(ctx: &CanvasRenderingContext2d, lives: u8, ts: f64, atlas: &SpriteAtlas) {
-    let hw = (ts * 0.6).round();
-    let hh = (ts * 0.52).round();
-    let gap = (ts * 0.08).round();
-    let sx = (ts * 0.22).round();
-    let sy = (ts * 0.22).round();
+    let scale = ts / (SPRITE_PX as f64);
+    let hw = (atlas.heart_hud.width() as f64) * scale;
+    let hh = (atlas.heart_hud.height() as f64) * scale;
+    let gap = (ts * 0.10).round();
+    let sx = (ts * 0.20).round();
+    let sy = (ts * 0.20).round();
     for i in 0..lives {
         let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
             &atlas.heart_hud,
