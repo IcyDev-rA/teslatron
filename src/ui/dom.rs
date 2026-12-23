@@ -1,0 +1,64 @@
+use wasm_bindgen::JsCast;
+use web_sys::{CanvasRenderingContext2d, Element, HtmlCanvasElement, KeyboardEvent};
+
+pub fn draw_canvas_fit(target: &HtmlCanvasElement, src: &HtmlCanvasElement) {
+    let Ok(Some(ctx_obj)) = target.get_context("2d") else {
+        return;
+    };
+    let ctx: CanvasRenderingContext2d = ctx_obj.dyn_into().unwrap();
+    ctx.set_image_smoothing_enabled(false);
+    let tw = target.width() as f64;
+    let th = target.height() as f64;
+    ctx.clear_rect(0.0, 0.0, tw, th);
+    let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(src, 0.0, 0.0, tw, th);
+}
+
+pub fn draw_canvas_centered(target: &HtmlCanvasElement, src: &HtmlCanvasElement) {
+    let Ok(Some(ctx_obj)) = target.get_context("2d") else {
+        return;
+    };
+    let ctx: CanvasRenderingContext2d = ctx_obj.dyn_into().unwrap();
+    ctx.set_image_smoothing_enabled(false);
+    let tw = target.width() as f64;
+    let th = target.height() as f64;
+    let sw = src.width() as f64;
+    let sh = src.height() as f64;
+    let scale = (tw / sw).min(th / sh);
+    let dw = sw * scale;
+    let dh = sh * scale;
+    ctx.clear_rect(0.0, 0.0, tw, th);
+    let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
+        src,
+        (tw - dw) * 0.5,
+        (th - dh) * 0.5,
+        dw,
+        dh,
+    );
+}
+
+pub fn is_typing_target(ev: &KeyboardEvent) -> bool {
+    let Some(el) = ev.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
+        return false;
+    };
+    let tag = el.tag_name().to_uppercase();
+    tag == "INPUT" || tag == "TEXTAREA" || tag == "SELECT"
+}
+
+pub fn now_time_string() -> String {
+    let d = js_sys::Date::new_0();
+    let h24 = d.get_hours();
+    let m = d.get_minutes();
+    let ampm = if h24 >= 12 { "PM" } else { "AM" };
+    let h12 = match h24 % 12 {
+        0 => 12,
+        n => n,
+    };
+    format!("{h12}:{m:02} {ampm}")
+}
+
+pub fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}

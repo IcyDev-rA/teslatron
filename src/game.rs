@@ -1,4 +1,4 @@
-use crate::bot_ai::{decide_bot, DangerMap};
+use crate::bot_ai::{BotPlanner, DangerMap};
 use crate::config::{
     bot_face_preset, default_seat_suit, Difficulty, Direction, PowerUpType, Tile, CORNER_ASSIST,
     COUNTDOWN_SECONDS, GO_DISPLAY_SECONDS, GRID_H, GRID_W, HITBOX_RADIUS, HURT_ZAP_DURATION,
@@ -20,6 +20,151 @@ pub enum GamePhase {
 pub struct PlayerInputState {
     pub move_dir: Option<Direction>,
     pub plant_bomb: bool,
+}
+
+/// Immutable match startup configuration passed into `Game::from_config`.
+#[derive(Debug, Clone, Copy)]
+pub struct MatchConfig {
+    pub map_id: MapId,
+    pub duration_secs: f64,
+    pub is_preview_demo: bool,
+    pub sudden_death_enabled: bool,
+    pub auto_return_lobby: bool,
+    pub seed: Option<u32>,
+}
+
+impl MatchConfig {
+    pub fn standard(map_id: MapId) -> Self {
+        Self {
+            map_id,
+            duration_secs: MATCH_DURATION,
+            is_preview_demo: false,
+            sudden_death_enabled: true,
+            auto_return_lobby: false,
+            seed: None,
+        }
+    }
+}
+
+/// Encapsulated camera shake effect triggered by high-voltage blasts and eliminations.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ScreenShake {
+    pub timer: f64,
+    pub intensity: f64,
+}
+
+impl ScreenShake {
+    pub fn trigger(&mut self, duration: f64, amplitude: f64) {
+        self.timer = self.timer.max(duration);
+        self.intensity = self.intensity.max(amplitude);
+    }
+
+    pub fn tick(&mut self, dt: f64) {
+        if self.timer > 0.0 {
+            self.timer = (self.timer - dt).max(0.0);
+            if self.timer <= 0.0 {
+                self.intensity = 0.0;
+            }
+        }
+    }
+
+    pub fn offset(&self, elapsed: f64) -> Option<(f64, f64)> {
+        if self.timer <= 0.0 {
+            return None;
+        }
+        let amp = self.intensity * (self.timer / 0.16).min(1.0);
+        Some((
+            ((elapsed * 97.0).sin() * amp).round(),
+            ((elapsed * 131.0).cos() * amp).round(),
+        ))
+    }
+}
+
+/// Encapsulated Sudden Death subsystem that spirals closing walls inward during the final 30s.
+#[derive(Debug, Clone)]
+pub struct SuddenDeathController {
+    pub enabled: bool,
+    pub active: bool,
+    block_timer: f64,
+    spiral: Vec<(i32, i32)>,
+    index: usize,
+}
+
+impl SuddenDeathController {
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            active: false,
+            block_timer: 0.0,
+            spiral: build_spiral_order(),
+            index: 0,
+        }
+    }
+
+    pub fn try_activate(&mut self, time_remaining: f64, is_preview_demo: bool) -> bool {
+        if self.enabled && !is_preview_demo && time_remaining <= 30.0 && !self.active {
+            self.active = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Advances closing walls and returns indices of any living players crushed this tick.
+    pub fn step(
+        &mut self,
+        dt: f64,
+        grid: &mut Grid,
+        powerups: &mut Vec<PowerUp>,
+        bombs: &mut Vec<Bomb>,
+        players: &mut [Player],
+    ) -> Vec<usize> {
+        let mut crushed_players = Vec::new();
+        if !self.active {
+            return crushed_players;
+        }
+        self.block_timer -= dt;
+        if self.block_timer > 0.0 {
+            return crushed_players;
+        }
+
+        // Skip tiles that are already indestructible walls so closing speed stays uniform across all maps
+        while self.index + 18 < self.spiral.len() {
+            let (cx, cy) = self.spiral[self.index];
+            self.index += 1;
+            if grid.get(cx, cy) != Tile::Wall {
+                self.block_timer = 0.72;
+                grid.set(cx, cy, Tile::Wall);
+                powerups.retain(|pu| pu.x != cx || pu.y != cy);
+
+                // Refund active_bombs before removing crushed bombs so owners never leak bomb capacity
+                let mut crushed_owners: Vec<u32> = Vec::new();
+                bombs.retain(|b| {
+                    if b.x == cx && b.y == cy {
+                        if !b.exploded {
+                            crushed_owners.push(b.owner_id);
+                        }
+                        false
+                    } else {
+                        true
+                    }
+                });
+                for owner_id in crushed_owners {
+                    if let Some(owner) = players.iter_mut().find(|p| p.id == owner_id) {
+                        owner.active_bombs = owner.active_bombs.saturating_sub(1);
+                    }
+                }
+
+                for (i, p) in players.iter().enumerate() {
+                    if p.alive && p.tile_x() == cx && p.tile_y() == cy {
+                        crushed_players.push(i);
+                    }
+                }
+                break;
+            }
+        }
+        crushed_players
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -45,7 +190,6 @@ pub enum GameEvent {
 pub struct Game {
     pub map_id: MapId,
     pub is_preview_demo: bool,
-    pub sudden_death_enabled: bool,
     pub auto_return_lobby: bool,
 
     pub grid: Grid,
@@ -63,10 +207,8 @@ pub struct Game {
     pub time_remaining: f64,
     pub elapsed: f64,
 
-    pub sudden_death_active: bool,
-    pub sudden_death_block_timer: f64,
-    pub sudden_death_spiral: Vec<(i32, i32)>,
-    pub sudden_death_index: usize,
+    pub sudden_death: SuddenDeathController,
+    pub shake: ScreenShake,
 
     pub winner_id: Option<u32>,
     pub winner_message: String,
@@ -76,50 +218,20 @@ pub struct Game {
     pub arena_feed: Vec<(String, f64)>,
     pub chat_typing: bool,
     pub paused: bool,
-    pub shake_timer: f64,
-    pub shake_intensity: f64,
 
     pub rng: Rng,
     pub events: Vec<GameEvent>,
 }
 
 impl Game {
-    pub fn new(
-        map_id: MapId,
-        seats: &[SeatConfig],
-        is_preview_demo: bool,
-        sudden_death_enabled: bool,
-        auto_return_lobby: bool,
-        seed: Option<u32>,
-    ) -> Self {
-        Self::new_with_duration(
-            map_id,
-            seats,
-            is_preview_demo,
-            sudden_death_enabled,
-            auto_return_lobby,
-            MATCH_DURATION,
-            seed,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn new_with_duration(
-        map_id: MapId,
-        seats: &[SeatConfig],
-        is_preview_demo: bool,
-        sudden_death_enabled: bool,
-        auto_return_lobby: bool,
-        duration_secs: f64,
-        seed: Option<u32>,
-    ) -> Self {
-        let mut rng = match seed {
+    pub fn from_config(config: MatchConfig, seats: &[SeatConfig]) -> Self {
+        let mut rng = match config.seed {
             Some(s) => Rng::from_seed(s),
             None => Rng::from_entropy(),
         };
-        let grid = Grid::generate(map_id, &mut rng);
+        let grid = Grid::generate(config.map_id, &mut rng);
         let mut powerups = Vec::new();
-        for (x, y, kind) in map_id.preset_powerups() {
+        for (x, y, kind) in config.map_id.preset_powerups() {
             powerups.push(PowerUp::new(x, y, kind, false));
         }
 
@@ -134,27 +246,36 @@ impl Game {
             .collect();
 
         Self {
-            map_id,
-            is_preview_demo,
-            sudden_death_enabled,
-            auto_return_lobby,
+            map_id: config.map_id,
+            is_preview_demo: config.is_preview_demo,
+            auto_return_lobby: config.auto_return_lobby,
             grid,
             players,
             bombs: Vec::new(),
             explosions: Vec::new(),
             powerups,
             sparks: Vec::new(),
-            phase: if is_preview_demo { GamePhase::Playing } else { GamePhase::Countdown },
-            countdown_timer: if is_preview_demo { 0.0 } else { COUNTDOWN_SECONDS },
+            phase: if config.is_preview_demo {
+                GamePhase::Playing
+            } else {
+                GamePhase::Countdown
+            },
+            countdown_timer: if config.is_preview_demo {
+                0.0
+            } else {
+                COUNTDOWN_SECONDS
+            },
             last_countdown_num: (COUNTDOWN_SECONDS as i32) + 1,
             go_timer: 0.0,
-            nameplate_timer: if is_preview_demo { 0.0 } else { NAMEPLATE_SECONDS },
-            time_remaining: duration_secs,
+            nameplate_timer: if config.is_preview_demo {
+                0.0
+            } else {
+                NAMEPLATE_SECONDS
+            },
+            time_remaining: config.duration_secs,
             elapsed: 0.0,
-            sudden_death_active: false,
-            sudden_death_block_timer: 0.0,
-            sudden_death_spiral: build_spiral_order(),
-            sudden_death_index: 0,
+            sudden_death: SuddenDeathController::new(config.sudden_death_enabled),
+            shake: ScreenShake::default(),
             winner_id: None,
             winner_message: String::new(),
             return_timer: VICTORY_RETURN_DELAY,
@@ -162,11 +283,30 @@ impl Game {
             arena_feed: Vec::new(),
             chat_typing: false,
             paused: false,
-            shake_timer: 0.0,
-            shake_intensity: 0.0,
             rng,
             events: vec![GameEvent::RosterChanged],
         }
+    }
+
+    pub fn new(
+        map_id: MapId,
+        seats: &[SeatConfig],
+        is_preview_demo: bool,
+        sudden_death_enabled: bool,
+        auto_return_lobby: bool,
+        seed: Option<u32>,
+    ) -> Self {
+        Self::from_config(
+            MatchConfig {
+                map_id,
+                duration_secs: MATCH_DURATION,
+                is_preview_demo,
+                sudden_death_enabled,
+                auto_return_lobby,
+                seed,
+            },
+            seats,
+        )
     }
 
     pub fn say_as_primary(&mut self, text: &str) {
@@ -219,12 +359,7 @@ impl Game {
         }
         self.elapsed += dt;
 
-        if self.shake_timer > 0.0 {
-            self.shake_timer = (self.shake_timer - dt).max(0.0);
-            if self.shake_timer <= 0.0 {
-                self.shake_intensity = 0.0;
-            }
-        }
+        self.shake.tick(dt);
 
         // Tick speech bubbles & fading arena chat feed across all phases
         for p in &mut self.players {
@@ -302,57 +437,24 @@ impl Game {
 
         // 3. Match timer & Sudden Death
         self.time_remaining -= dt;
-        if self.sudden_death_enabled
-            && !self.is_preview_demo
-            && self.time_remaining <= 30.0
-            && !self.sudden_death_active
+        if self
+            .sudden_death
+            .try_activate(self.time_remaining, self.is_preview_demo)
         {
-            self.sudden_death_active = true;
             self.events
                 .push(GameEvent::SystemLog("Sudden Death! Walls are closing in!".into()));
         }
-        if self.sudden_death_active {
-            self.sudden_death_block_timer -= dt;
-            if self.sudden_death_block_timer <= 0.0 {
-                // Skip tiles that are already indestructible walls so closing speed stays uniform across all maps
-                while self.sudden_death_index + 18 < self.sudden_death_spiral.len() {
-                    let (cx, cy) = self.sudden_death_spiral[self.sudden_death_index];
-                    self.sudden_death_index += 1;
-                    if self.grid.get(cx, cy) != Tile::Wall {
-                        self.sudden_death_block_timer = 0.72;
-                        self.grid.set(cx, cy, Tile::Wall);
-                        self.powerups.retain(|pu| pu.x != cx || pu.y != cy);
-                        // Refund active_bombs count before removing any crushed bombs so owners never lose bomb capacity
-                        let mut crushed_owners: Vec<u32> = Vec::new();
-                        self.bombs.retain(|b| {
-                            if b.x == cx && b.y == cy {
-                                if !b.exploded {
-                                    crushed_owners.push(b.owner_id);
-                                }
-                                false
-                            } else {
-                                true
-                            }
-                        });
-                        for owner_id in crushed_owners {
-                            if let Some(owner) = self.players.iter_mut().find(|p| p.id == owner_id) {
-                                owner.active_bombs = owner.active_bombs.saturating_sub(1);
-                            }
-                        }
-                        for i in 0..self.players.len() {
-                            if self.players[i].alive
-                                && self.players[i].tile_x() == cx
-                                && self.players[i].tile_y() == cy
-                            {
-                                self.players[i].lives = 1;
-                                self.players[i].invuln_timer = 0.0;
-                                self.apply_damage(i, None);
-                            }
-                        }
-                        break;
-                    }
-                }
-            }
+        let crushed = self.sudden_death.step(
+            dt,
+            &mut self.grid,
+            &mut self.powerups,
+            &mut self.bombs,
+            &mut self.players,
+        );
+        for victim_idx in crushed {
+            self.players[victim_idx].lives = 1;
+            self.players[victim_idx].invuln_timer = 0.0;
+            self.apply_damage(victim_idx, None);
         }
 
         if self.time_remaining <= 0.0 {
@@ -361,38 +463,42 @@ impl Game {
             return;
         }
 
-        // 4. Build shared BotAI danger map
+        // 4. Build shared BotAI danger map & planner
         let dm = DangerMap::build(&self.grid, &self.bombs, &self.explosions);
 
         // 5. Decide actions for all players & bots
         let mut actions: Vec<(Option<Direction>, bool)> = Vec::with_capacity(self.players.len());
-        for i in 0..self.players.len() {
-            if !self.players[i].alive {
-                actions.push((None, false));
-                continue;
+        let mut bot_updates: Vec<(usize, f64, Option<Direction>)> = Vec::new();
+        {
+            let planner = BotPlanner::new(
+                &self.players,
+                &self.grid,
+                &self.bombs,
+                &self.powerups,
+                &dm,
+            );
+            for (i, p) in self.players.iter().enumerate() {
+                if !p.alive {
+                    actions.push((None, false));
+                    continue;
+                }
+                if p.is_bot {
+                    let (dec, next_think, target_dir) = planner.decide(i, dt, &mut self.rng);
+                    bot_updates.push((i, next_think, target_dir));
+                    actions.push((dec.move_dir, dec.plant_bomb));
+                } else {
+                    let inp = match p.local_player_index {
+                        Some(0) => p1_input,
+                        Some(1) => p2_input,
+                        _ => PlayerInputState::default(),
+                    };
+                    actions.push((inp.move_dir, inp.plant_bomb));
+                }
             }
-            if self.players[i].is_bot {
-                let (dec, next_think, target_dir) = decide_bot(
-                    i,
-                    dt,
-                    &self.players,
-                    &self.grid,
-                    &self.bombs,
-                    &self.powerups,
-                    &dm,
-                    &mut self.rng,
-                );
-                self.players[i].ai.think_timer = next_think;
-                self.players[i].ai.target_dir = target_dir;
-                actions.push((dec.move_dir, dec.plant_bomb));
-            } else {
-                let inp = match self.players[i].local_player_index {
-                    Some(0) => p1_input,
-                    Some(1) => p2_input,
-                    _ => PlayerInputState::default(),
-                };
-                actions.push((inp.move_dir, inp.plant_bomb));
-            }
+        }
+        for (i, next_think, target_dir) in bot_updates {
+            self.players[i].ai.think_timer = next_think;
+            self.players[i].ai.target_dir = target_dir;
         }
 
         // 6. Apply timers, bomb placement, smooth movement, and classic half-tile block walk desync glitch
@@ -801,8 +907,7 @@ impl Game {
             .push(Explosion::new(bx, by, owner_id, seed, tiles, rays));
         if !self.is_preview_demo {
             let amp = (1.6 + (range as f64) * 0.5).min(4.6);
-            self.shake_timer = self.shake_timer.max(0.16);
-            self.shake_intensity = self.shake_intensity.max(amp);
+            self.shake.trigger(0.16, amp);
             self.events.push(GameEvent::PlayExplosion(range));
         }
     }
@@ -873,8 +978,7 @@ impl Game {
             }
 
             if !self.is_preview_demo {
-                self.shake_timer = self.shake_timer.max(0.24);
-                self.shake_intensity = self.shake_intensity.max(5.2);
+                self.shake.trigger(0.24, 5.2);
                 self.events.push(GameEvent::PlayElimination);
                 let msg = match attacker_name {
                     Some(aname) => format!("{vname} was eliminated by {aname}!"),
@@ -912,15 +1016,10 @@ impl Game {
             let px = self.powerups[i].x as f64;
             let py = self.powerups[i].y as f64;
             let kind = self.powerups[i].kind;
-            let mut picked_by = None;
-
-            for pi in 0..self.players.len() {
-                let p = &self.players[pi];
-                if p.alive && (p.x - px).abs() < 0.55 && (p.y - py).abs() < 0.55 {
-                    picked_by = Some(pi);
-                    break;
-                }
-            }
+            let picked_by = self
+                .players
+                .iter()
+                .position(|p| p.alive && (p.x - px).abs() < 0.55 && (p.y - py).abs() < 0.55);
 
             if let Some(pi) = picked_by {
                 self.players[pi].collect_powerup(kind);

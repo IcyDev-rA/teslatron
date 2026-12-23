@@ -15,7 +15,7 @@ const SUIT_KEY_DARK: [u8; 3] = [71, 0, 61];
 // Exact horizontal cut rows inside each 29x39 face cell (y=1..40 in faces.gif)
 const FACE_TOP_END: usize = 15; // Top hair/hat/forehead: y=1..15 (14px)
 const FACE_MID_END: usize = 25; // Mid eyes/glasses/nose: y=15..25 (10px)
-const FACE_BOT_END: usize = 40; // Bot mouth/beard/shirt: y=25..40 (15px)
+                                // Bot mouth/beard/shirt: y=25..40 (15px)
 
 struct IndexedSheet {
     w: usize,
@@ -371,8 +371,6 @@ impl SpriteAtlas {
                 top_idx
             } else if src_y < FACE_MID_END {
                 mid_idx
-            } else if src_y < FACE_BOT_END {
-                bot_idx
             } else {
                 bot_idx
             };

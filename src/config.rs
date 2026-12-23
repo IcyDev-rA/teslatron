@@ -111,11 +111,20 @@ impl Difficulty {
         }
     }
 
-    pub fn from_str(s: &str) -> Self {
+    pub fn parse_or_default(s: &str) -> Self {
+        s.parse().unwrap_or(Difficulty::Classic)
+    }
+}
+
+impl std::str::FromStr for Difficulty {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "smart" => Difficulty::Smart,
-            "ruthless" => Difficulty::Ruthless,
-            _ => Difficulty::Classic,
+            "classic" => Ok(Difficulty::Classic),
+            "smart" => Ok(Difficulty::Smart),
+            "ruthless" => Ok(Difficulty::Ruthless),
+            _ => Err(()),
         }
     }
 }

@@ -223,16 +223,6 @@ function __wbg_get_imports() {
             const ret = result;
             return ret;
         },
-        __wbg_instanceof_HtmlElement_ea32ea7121e0a496: function(arg0) {
-            let result;
-            try {
-                result = arg0 instanceof HTMLElement;
-            } catch (_) {
-                result = false;
-            }
-            const ret = result;
-            return ret;
-        },
         __wbg_instanceof_HtmlInputElement_28751c98d77a5a65: function(arg0) {
             let result;
             try {
@@ -251,10 +241,6 @@ function __wbg_get_imports() {
                 result = false;
             }
             const ret = result;
-            return ret;
-        },
-        __wbg_isContentEditable_21412032d82cf771: function(arg0) {
-            const ret = arg0.isContentEditable;
             return ret;
         },
         __wbg_item_5b70fe58b24cf84b: function(arg0, arg1) {

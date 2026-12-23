@@ -160,18 +160,18 @@ impl Grid {
         let presets = map_id.preset_powerups();
         let mut tiles = [[Tile::Floor; GRID_W]; GRID_H];
 
-        for y in 0..GRID_H {
-            for x in 0..GRID_W {
+        for (y, row) in tiles.iter_mut().enumerate() {
+            for (x, cell) in row.iter_mut().enumerate() {
                 let is_preset = presets.iter().any(|&(px, py, _)| px == x as i32 && py == y as i32);
-                if map_id.is_wall(x, y) {
-                    tiles[y][x] = Tile::Wall;
+                *cell = if map_id.is_wall(x, y) {
+                    Tile::Wall
                 } else if is_safe_spawn_tile(x, y) || is_preset {
-                    tiles[y][x] = Tile::Floor;
+                    Tile::Floor
                 } else if rng.next_f64() < map_id.block_density() {
-                    tiles[y][x] = Tile::Block;
+                    Tile::Block
                 } else {
-                    tiles[y][x] = Tile::Floor;
-                }
+                    Tile::Floor
+                };
             }
         }
 

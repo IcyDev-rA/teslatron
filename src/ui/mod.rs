@@ -1,0 +1,376 @@
+mod dom;
+mod events;
+mod screens;
+mod state;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::JsCast;
+use web_sys::{Document, Element, HtmlCanvasElement, Window};
+
+use crate::artwork::{speaker_icon_svg, ROBOT_LOGO_SVG};
+use crate::config::{default_seat_suit, get_rank_tier};
+use crate::game::{Game, GameEvent, MatchConfig, PlayerInputState};
+use crate::input::InputState;
+use crate::profile::UserProfile;
+use crate::renderer::ArenaRenderer;
+use crate::sound::SoundEngine;
+use crate::sprites::SpriteAtlas;
+
+use dom::escape_html;
+use state::{LabDraft, RoomState, RosterItemDom, View};
+
+/// Root single-page application controller managing screens, RAF loop, audio, and match lifecycle.
+pub struct App {
+    pub(super) window: Window,
+    pub(super) doc: Document,
+    pub(super) root: Element,
+    pub(super) atlas: SpriteAtlas,
+    pub(super) sound: SoundEngine,
+    pub(super) input: InputState,
+    pub(super) profile: UserProfile,
+
+    pub(super) view: View,
+    pub(super) lab_draft: Option<LabDraft>,
+    pub(super) lab_anim_elapsed: f64,
+    pub(super) room: RoomState,
+
+    pub(super) demo_game: Option<Game>,
+    pub(super) demo_paused: bool,
+    pub(super) demo_canvas: Option<HtmlCanvasElement>,
+
+    pub(super) active_match: Option<Game>,
+    pub(super) match_canvas: Option<HtmlCanvasElement>,
+    pub(super) roster_dom: Vec<RosterItemDom>,
+    pub(super) inline_chat_open: bool,
+
+    last_frame_ms: f64,
+    accumulator: f64,
+}
+
+impl App {
+    pub fn mount() {
+        let window = web_sys::window().expect("window");
+        let doc = window.document().expect("document");
+        let root = doc.get_element_by_id("app").expect("#app element");
+
+        let mut atlas = SpriteAtlas::build(&doc);
+        for i in 0..5 {
+            atlas.ensure_robot_set(&doc, &default_seat_suit(i));
+        }
+
+        let profile = UserProfile::load();
+        let host_suit = profile.suit_color();
+        atlas.ensure_robot_set(&doc, &host_suit);
+
+        let sound = SoundEngine::new(profile.sound_enabled);
+        let now = window.performance().map(|p| p.now()).unwrap_or(0.0);
+        let room = RoomState::default_for_profile(&profile, &mut atlas, &doc);
+
+        let app = Rc::new(RefCell::new(Self {
+            window: window.clone(),
+            doc: doc.clone(),
+            root: root.clone(),
+            atlas,
+            sound,
+            input: InputState::default(),
+            profile,
+            view: View::Title,
+            lab_draft: None,
+            lab_anim_elapsed: 0.0,
+            room,
+            demo_game: None,
+            demo_paused: false,
+            demo_canvas: None,
+            active_match: None,
+            match_canvas: None,
+            roster_dom: Vec::new(),
+            inline_chat_open: false,
+            last_frame_ms: now,
+            accumulator: 0.0,
+        }));
+
+        app.borrow_mut().render_all();
+        Self::attach_listeners(&app, &window, &doc, &root);
+        Self::start_raf_loop(&app);
+    }
+
+    fn start_raf_loop(app: &Rc<RefCell<Self>>) {
+        type RafCallback = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
+        let f: RafCallback = Rc::new(RefCell::new(None));
+        let g = Rc::clone(&f);
+        let app_ref = Rc::clone(app);
+
+        *g.borrow_mut() = Some(Closure::new(move |now_ms: f64| {
+            if let Ok(mut st) = app_ref.try_borrow_mut() {
+                st.tick_frame(now_ms);
+                if let Some(ref cb) = *f.borrow() {
+                    let _ = st.window.request_animation_frame(cb.as_ref().unchecked_ref());
+                }
+            }
+        }));
+
+        if let Some(ref cb) = *g.borrow() {
+            let _ = app
+                .borrow()
+                .window
+                .request_animation_frame(cb.as_ref().unchecked_ref());
+        };
+    }
+
+    fn tick_frame(&mut self, now_ms: f64) {
+        let raw_dt = ((now_ms - self.last_frame_ms) / 1000.0).clamp(0.0, 0.05);
+        self.last_frame_ms = now_ms;
+
+        if self.view == View::Lab {
+            let prev_step = (self.lab_anim_elapsed * 6.5) as u64;
+            self.lab_anim_elapsed += raw_dt;
+            let cur_step = (self.lab_anim_elapsed * 6.5) as u64;
+            if cur_step != prev_step {
+                self.paint_lab_robots();
+            }
+        }
+
+        const FIXED_DT: f64 = 1.0 / 60.0;
+        self.accumulator += raw_dt;
+
+        let mut pending_events = Vec::new();
+        while self.accumulator >= FIXED_DT {
+            self.accumulator -= FIXED_DT;
+
+            if let Some(ref mut game) = self.active_match {
+                let p1 = self.input.consume_player_input(0);
+                let p2 = self.input.consume_player_input(1);
+                game.step(FIXED_DT, p1, p2);
+                pending_events.extend(game.drain_events());
+                self.input.end_frame();
+            } else if !self.demo_paused {
+                if let Some(ref mut demo) = self.demo_game {
+                    let idle = PlayerInputState::default();
+                    demo.step(FIXED_DT, idle, idle);
+                    let _ = demo.drain_events();
+                }
+            }
+        }
+
+        let (roster_dirty, should_return_lobby) = self.dispatch_game_events(pending_events);
+        if roster_dirty {
+            self.update_match_roster_dom();
+        }
+        if should_return_lobby {
+            self.exit_match_to_lobby();
+            return;
+        }
+
+        if let (Some(ref game), Some(ref canvas)) = (&self.active_match, &self.match_canvas) {
+            ArenaRenderer::render_game(canvas, game, &self.atlas);
+        } else if let (Some(ref demo), Some(ref canvas)) = (&self.demo_game, &self.demo_canvas) {
+            ArenaRenderer::render_game(canvas, demo, &self.atlas);
+        }
+    }
+
+    fn dispatch_game_events(&mut self, events: Vec<GameEvent>) -> (bool, bool) {
+        let mut roster_dirty = false;
+        let mut should_return_lobby = false;
+
+        for ev in events {
+            match ev {
+                GameEvent::PlayBombPlant => self.sound.play_bomb_plant(),
+                GameEvent::PlayExplosion(r) => self.sound.play_explosion(r),
+                GameEvent::PlayPowerUp(k) => self.sound.play_powerup(k),
+                GameEvent::PlayDamage => self.sound.play_damage(),
+                GameEvent::PlayElimination => self.sound.play_elimination(),
+                GameEvent::PlayCountdown(is_go) => self.sound.play_countdown(is_go),
+                GameEvent::PlayVictory => self.sound.play_victory(),
+                GameEvent::PlayChatPop => self.sound.play_chat_pop(),
+                GameEvent::RosterChanged => roster_dirty = true,
+                GameEvent::SystemLog(msg) => self.room.push_chat(true, None, msg),
+                GameEvent::MatchEnded {
+                    p1_won,
+                    p1_eliminations,
+                    ..
+                } => {
+                    let delta = self
+                        .profile
+                        .record_match(p1_won, p1_eliminations, self.room.difficulty);
+                    let tier = get_rank_tier(self.profile.stats.rating);
+                    let sign = if delta >= 0 { "+" } else { "" };
+                    let summary = format!(
+                        "Arena Rating: {} ({sign}{delta} pts · {})",
+                        self.profile.stats.rating, tier.title
+                    );
+                    if let Some(ref mut g) = self.active_match {
+                        g.push_arena_feed(summary.clone());
+                    }
+                    self.room.push_chat(true, None, summary);
+                    if let Some(el) = self.doc.get_element_by_id("ingame-end-actions") {
+                        let _ = el.set_attribute("style", "display: flex;");
+                    }
+                }
+                GameEvent::ReturnToLobby => should_return_lobby = true,
+            }
+        }
+        (roster_dirty, should_return_lobby)
+    }
+
+    pub(super) fn start_match(&mut self) {
+        if self.room.seats.len() < 2 {
+            return;
+        }
+        self.demo_game = None;
+        self.demo_canvas = None;
+        self.inline_chat_open = false;
+
+        for s in &self.room.seats {
+            self.atlas.ensure_robot_set(&self.doc, &s.suit);
+        }
+
+        self.input.local_two_player = self
+            .room
+            .seats
+            .iter()
+            .any(|s| s.local_player_index == Some(1));
+        self.input.clear();
+
+        let config = MatchConfig {
+            map_id: self.room.map_id,
+            duration_secs: (self.room.duration_mins as f64) * 60.0,
+            is_preview_demo: false,
+            sudden_death_enabled: self.room.sudden_death,
+            auto_return_lobby: self.room.auto_return_lobby,
+            seed: None,
+        };
+        self.active_match = Some(Game::from_config(config, &self.room.seats));
+        self.view = View::InGame;
+        if let Some(body) = self.doc.body() {
+            let _ = body.class_list().add_1("in-match");
+        }
+        self.render_all();
+    }
+
+    pub(super) fn exit_match_to_lobby(&mut self) {
+        self.active_match = None;
+        self.match_canvas = None;
+        self.roster_dom.clear();
+        self.inline_chat_open = false;
+        self.input.clear();
+        if let Some(body) = self.doc.body() {
+            let _ = body.class_list().remove_1("in-match");
+        }
+        self.view = View::Lobby;
+        self.render_all();
+    }
+
+    pub(super) fn render_all(&mut self) {
+        if self.view != View::Title {
+            self.demo_game = None;
+            self.demo_canvas = None;
+        }
+
+        let rank_tier = get_rank_tier(self.profile.stats.rating);
+        let (win_title, doc_title, status_right) = match self.view {
+            View::Title => (
+                "Teslatron — Ninja Games".to_string(),
+                "Teslatron | Title Screen",
+                format!(
+                    "{} ({} pts) · {}W / {} KOs",
+                    rank_tier.title,
+                    self.profile.stats.rating,
+                    self.profile.stats.wins,
+                    self.profile.stats.eliminations
+                ),
+            ),
+            View::Lobby => (
+                format!("Teslatron — Match Lobby ({})", self.room.map_id.name()),
+                "Teslatron | Lobby",
+                "Click bot faces/colors to customize · START GAME when ready".to_string(),
+            ),
+            View::Lab => (
+                "Teslatron — Character Lab".to_string(),
+                "Teslatron | Character Lab",
+                "33 × 33 × 33 Face Slicer + Live RGB Suit Paint".to_string(),
+            ),
+            View::Manual => (
+                "Teslatron — How to Play".to_string(),
+                "Teslatron | How to Play",
+                "Arrows/WASD Move · Space Bomb · Enter Chat · P Pause".to_string(),
+            ),
+            View::About => (
+                "Teslatron — Hall of Fame & Ranks".to_string(),
+                "Teslatron | Hall of Fame",
+                format!(
+                    "Arena Rating: {} pts · Rank: {}",
+                    self.profile.stats.rating, rank_tier.title
+                ),
+            ),
+            View::InGame => (
+                "Game".to_string(),
+                "Teslatron | Game",
+                format!(
+                    "{} · Arrows/Space · ENTER chat · P pause",
+                    self.room.map_id.name()
+                ),
+            ),
+        };
+        self.doc.set_title(doc_title);
+
+        let sound_on = self.sound.enabled;
+        let in_game_cls = if self.view == View::InGame {
+            "in-game-mode"
+        } else {
+            ""
+        };
+
+        self.root.set_inner_html(&format!(
+            r##"
+            <div class="desktop-stage">
+              <div class="xp-window {in_game_cls}">
+                <div class="xp-titlebar">
+                  <div class="xp-title-left">
+                    {logo}
+                    <span class="xp-title-text">{win_title}</span>
+                  </div>
+                  <div class="xp-title-controls">
+                    <button type="button" class="xp-win-btn" data-action="nav" data-val="title" title="Main Menu">_</button>
+                    <button type="button" class="xp-win-btn" data-action="nav" data-val="lobby" title="Match Lobby">□</button>
+                    <button type="button" class="xp-win-btn close" data-action="win-close" title="Back / Exit Match">×</button>
+                  </div>
+                </div>
+
+                <div class="xp-body" id="xp-body"></div>
+
+                <div class="xp-statusbar">
+                  <div class="xp-status-left">
+                    <span>Java Applet Window</span>
+                  </div>
+                  <div class="xp-status-right">
+                    <span class="xp-status-pane">{status_right}</span>
+                    <button type="button" class="xp-sfx-btn" id="xp-sfx-btn" data-action="toggle-sfx" title="Toggle Retro Web Audio SFX">
+                      {spk} <span>{sfx_lbl}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            "##,
+            in_game_cls = in_game_cls,
+            logo = ROBOT_LOGO_SVG,
+            win_title = escape_html(&win_title),
+            spk = speaker_icon_svg(sound_on),
+            sfx_lbl = if sound_on { "SFX: ON" } else { "SFX: OFF" },
+            status_right = escape_html(&status_right),
+        ));
+
+        let body = self.doc.get_element_by_id("xp-body").unwrap();
+        match self.view {
+            View::Title => self.render_title_screen(&body),
+            View::Lobby => self.render_lobby_screen(&body),
+            View::Lab => self.render_lab_screen(&body),
+            View::Manual => self.render_manual_screen(&body),
+            View::About => self.render_about_screen(&body),
+            View::InGame => self.render_ingame_screen(&body),
+        }
+    }
+}
