@@ -24,7 +24,64 @@ pub enum View {
     About,
     /// [CUSTOM FEATURE] Settings & Controls screen (universal gamepad detection + custom hotkeys).
     Settings,
+    /// [CUSTOM FEATURE] Internal Teslatron History, Lore & Creators Wiki.
+    Wiki,
     InGame,
+}
+
+/// [CUSTOM FEATURE] Navigation chapters inside the internal Teslatron Wiki.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WikiSection {
+    Overview,
+    Creators,
+    Specs,
+    MapsRanks,
+    Trivia,
+    Restoration,
+}
+
+impl WikiSection {
+    pub fn from_slug(s: &str) -> Self {
+        match s {
+            "creators" => Self::Creators,
+            "specs" => Self::Specs,
+            "maps" => Self::MapsRanks,
+            "trivia" => Self::Trivia,
+            "restoration" => Self::Restoration,
+            _ => Self::Overview,
+        }
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Overview => "overview",
+            Self::Creators => "creators",
+            Self::Specs => "specs",
+            Self::MapsRanks => "maps",
+            Self::Trivia => "trivia",
+            Self::Restoration => "restoration",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Overview => "Overview & History",
+            Self::Creators => "Creators & Credits",
+            Self::Specs => "Mechanics & Art Specs",
+            Self::MapsRanks => "Arenas & Ranks",
+            Self::Trivia => "Glitches & Lore",
+            Self::Restoration => "This Restoration",
+        }
+    }
+
+    pub const ALL: [Self; 6] = [
+        Self::Overview,
+        Self::Creators,
+        Self::Specs,
+        Self::MapsRanks,
+        Self::Trivia,
+        Self::Restoration,
+    ];
 }
 
 /// [CUSTOM FEATURE] Active live-capture target while rebinding a keyboard hotkey or gamepad button.

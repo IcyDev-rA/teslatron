@@ -80,6 +80,9 @@ impl App {
                         <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="manual">HOW TO PLAY</button>
                         <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="about">HALL OF FAME</button>
                       </div>
+                      <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="wiki">
+                        TESLATRON WIKI &amp; HISTORY
+                      </button>
                     </div>
                   </div>
 

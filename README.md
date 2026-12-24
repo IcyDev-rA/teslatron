@@ -70,6 +70,7 @@ cargo clippy --target wasm32-unknown-unknown -- -D warnings # Strict WASM lint c
         ├── state.rs        # RoomState, LabDraft & RebindTarget OOP models
         ├── events.rs       # DOM, keyboard, gamepad connect/disconnect & Settings rebind handlers
         ├── screens.rs      # Title, Lobby, Character Lab, Settings & Controls, Manual, Hall of Fame & In-Game views
+        ├── wiki.rs         # Internal Teslatron Wiki & Historical Archive (timeline, credits, specs, glitches)
         └── dom.rs          # Canvas fitting & HTML utility helpers
 ```
 

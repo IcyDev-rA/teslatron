@@ -12,7 +12,7 @@ use crate::input::{poll_browser_gamepads, ControlBindings, GamepadBindings, Play
 use crate::maps::MapId;
 
 use super::dom::is_typing_target;
-use super::state::{LabDraft, RebindTarget, View};
+use super::state::{LabDraft, RebindTarget, View, WikiSection};
 use super::App;
 
 impl App {
@@ -271,6 +271,7 @@ impl App {
                     "manual" => View::Manual,
                     "about" => View::About,
                     "settings" => View::Settings,
+                    "wiki" => View::Wiki,
                     _ => View::Title,
                 };
                 self.active_match = None;
@@ -577,6 +578,12 @@ impl App {
                 self.rebind_target = None;
                 self.profile.save();
                 self.input.set_bindings(self.profile.controls.clone());
+                self.sound.play_ui_click();
+                self.render_all();
+            }
+            // [CUSTOM FEATURE] Internal Teslatron Wiki chapter navigation
+            "wiki-tab" => {
+                self.wiki_section = WikiSection::from_slug(&val);
                 self.sound.play_ui_click();
                 self.render_all();
             }

@@ -2,6 +2,7 @@ mod dom;
 mod events;
 mod screens;
 mod state;
+mod wiki;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -24,7 +25,7 @@ use crate::sound::SoundEngine;
 use crate::sprites::SpriteAtlas;
 
 use dom::{escape_html, now_time_string};
-use state::{LabDraft, RebindTarget, RoomState, RosterItemDom, View};
+use state::{LabDraft, RebindTarget, RoomState, RosterItemDom, View, WikiSection};
 
 /// Root single-page application controller managing screens, RAF loop, audio, and match lifecycle.
 pub struct App {
@@ -42,6 +43,8 @@ pub struct App {
     pub(super) room: RoomState,
     /// [CUSTOM FEATURE] Active live key/gamepad rebind target on the Settings screen.
     pub(super) rebind_target: Option<RebindTarget>,
+    /// [CUSTOM FEATURE] Active chapter in the internal Teslatron Wiki.
+    pub(super) wiki_section: WikiSection,
     pad_taunt_cycle: usize,
     settings_pad_refresh_accum: f64,
 
@@ -93,6 +96,7 @@ impl App {
             lab_anim_elapsed: 0.0,
             room,
             rebind_target: None,
+            wiki_section: WikiSection::Overview,
             pad_taunt_cycle: 0,
             settings_pad_refresh_accum: 0.0,
             demo_game: None,
@@ -491,6 +495,11 @@ impl App {
                 "Customize Keyboard Hotkeys & All Connected Gamepads · Saved Automatically"
                     .to_string(),
             ),
+            View::Wiki => (
+                format!("Teslatron Wiki — {}", self.wiki_section.title()),
+                "Teslatron | Wiki & History",
+                "Ninja Games (Gothenburg, Sweden) · Historical Archive & Credits".to_string(),
+            ),
             View::InGame => {
                 // [CUSTOM FEATURE] Surface active custom mutators, Modern map badge, & custom hotkeys
                 let map_era = if self.room.map_id.is_custom() {
@@ -617,6 +626,7 @@ impl App {
             View::Manual => self.render_manual_screen(&body),
             View::About => self.render_about_screen(&body),
             View::Settings => self.render_settings_screen(&body),
+            View::Wiki => self.render_wiki_screen(&body),
             View::InGame => self.render_ingame_screen(&body),
         }
     }
