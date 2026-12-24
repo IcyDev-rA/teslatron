@@ -4,6 +4,7 @@ use web_sys::{Element, HtmlCanvasElement};
 use crate::config::{
     get_rank_tier, next_rank_tier, Difficulty, Direction, FaceConfig, PowerUpType, SuitColor,
     CLASSIC_LEGENDS, FACE_COUNT, GAME_HEIGHT, GAME_WIDTH, MAX_BOMBS, RANK_TIERS, SUIT_PRESETS,
+    VISOR_PRESETS,
 };
 use crate::custom::QUICK_TAUNTS;
 use crate::game::Game;
@@ -306,7 +307,7 @@ impl App {
             .get_element_by_id("title-robot-canvas")
             .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
         {
-            if let Some(set) = self.atlas.get_robot_set(suit.primary) {
+            if let Some(set) = self.atlas.get_robot_set(suit.cache_key()) {
                 draw_canvas_centered(&rc, &set.victory[1]);
             }
         }
@@ -747,11 +748,7 @@ impl App {
     // -------------------------------------------------------------------------
     pub(super) fn render_lab_screen(&mut self, body: &Element) {
         if self.lab_draft.is_none() {
-            self.lab_draft = Some(LabDraft {
-                name: self.profile.name.clone(),
-                suit_hex: self.profile.suit_hex.clone(),
-                face: self.profile.face,
-            });
+            self.lab_draft = Some(LabDraft::from_profile(&self.profile));
         }
         let draft = self.lab_draft.as_ref().unwrap();
 
@@ -761,6 +758,17 @@ impl App {
                 format!(
                     r#"<button type="button" class="swatch-btn {sel}" style="background:{hex};" title="{lbl}" data-action="lab-suit" data-val="{hex}"></button>"#,
                     sel = if draft.suit_hex.eq_ignore_ascii_case(hex) { "selected" } else { "" },
+                )
+            })
+            .collect();
+
+        // [CUSTOM FEATURE] Helmet face glass (visor) preset swatches
+        let visor_swatches: String = VISOR_PRESETS
+            .iter()
+            .map(|(lbl, hex)| {
+                format!(
+                    r#"<button type="button" class="swatch-btn visor-swatch {sel}" style="background-color:{hex};" title="{lbl}" data-action="lab-visor" data-val="{hex}"></button>"#,
+                    sel = if draft.visor_hex.eq_ignore_ascii_case(hex) { "selected" } else { "" },
                 )
             })
             .collect();
@@ -790,14 +798,14 @@ impl App {
                       <canvas class="lab-rb-front" id="lab-rb-win" width="62" height="92"></canvas>
                     </div>
                     <div style="font-size:11px; color:#4b473e; text-align:center;">
-                      Live RGB suit recoloring across all 4 directions &amp; victory pose
+                      Live RGB suit &amp; face glass tint across all directions &amp; victory pose
                     </div>
                   </div>
                 </div>
 
                 <div class="applet-panel">
                   <div class="applet-panel-head"><span>Pilot Identity &amp; Customization</span></div>
-                  <div class="applet-panel-body" style="display:flex; flex-direction:column; gap:14px;">
+                  <div class="applet-panel-body lab-controls-body">
                     <div>
                       <label class="field-label" for="lab-name-input">Pilot Callsign</label>
                       <input type="text" id="lab-name-input" class="text-input" maxlength="20" value="{name}" />
@@ -807,8 +815,19 @@ impl App {
                       <span class="field-label">Robot Suit Color (Presets or Custom RGB)</span>
                       <div class="swatch-row">
                         {suits}
-                        <label class="custom-color-wrap" title="Pick any custom RGB color">
+                        <label class="custom-color-wrap" title="Pick any custom suit RGB color">
                           <input type="color" id="lab-color-picker" class="custom-color-input" value="{suit_hex}" />
+                          <span>custom</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div>
+                      <span class="field-label">Suit Face Glass Color <span class="custom-tag">CUSTOM</span></span>
+                      <div class="swatch-row">
+                        {visors}
+                        <label class="custom-color-wrap" title="Pick any custom helmet face glass RGB color">
+                          <input type="color" id="lab-visor-picker" class="custom-color-input" value="{visor_hex}" />
                           <span>custom</span>
                         </label>
                       </div>
@@ -834,7 +853,7 @@ impl App {
                         <span class="face-stepper-val">{bot_n} / {fc}</span>
                         <button type="button" class="face-stepper-btn" data-action="lab-part" data-val="bot:+1">&rsaquo;</button>
                       </div>
-                      <div style="display:flex; gap:8px; margin-top:8px;">
+                      <div style="display:flex; gap:8px; margin-top:6px;">
                         <button type="button" class="btn-mini" data-action="lab-match-face">Match Full Face</button>
                         <button type="button" class="btn-mini" data-action="lab-random-face">Shuffle Parts</button>
                       </div>
@@ -852,6 +871,8 @@ impl App {
             name = escape_html(&draft.name),
             suits = suit_swatches,
             suit_hex = escape_html(&draft.suit_hex),
+            visors = visor_swatches,
+            visor_hex = escape_html(&draft.visor_hex),
             top_n = (draft.face.top % FACE_COUNT) + 1,
             mid_n = (draft.face.mid % FACE_COUNT) + 1,
             bot_n = (draft.face.bot % FACE_COUNT) + 1,
@@ -864,7 +885,7 @@ impl App {
     pub(super) fn paint_lab_previews(&mut self) {
         let Some(ref draft) = self.lab_draft else { return };
         let face = draft.face;
-        let suit = SuitColor::from_hex(&draft.suit_hex, "Custom");
+        let suit = SuitColor::from_hex_and_visor(&draft.suit_hex, "Custom", &draft.visor_hex);
         self.atlas.ensure_robot_set(&self.doc, &suit);
 
         if let Some(fc) = self
@@ -879,7 +900,7 @@ impl App {
 
     pub(super) fn paint_lab_robots(&mut self) {
         let Some(ref draft) = self.lab_draft else { return };
-        let suit = SuitColor::from_hex(&draft.suit_hex, "Custom");
+        let suit = SuitColor::from_hex_and_visor(&draft.suit_hex, "Custom", &draft.visor_hex);
         self.atlas.ensure_robot_set(&self.doc, &suit);
 
         let step = (self.lab_anim_elapsed * 4.5) as usize;
@@ -887,7 +908,7 @@ impl App {
         let wf = WALK_SEQ[step % WALK_SEQ.len()];
         let vf = step % 3;
 
-        if let Some(set) = self.atlas.get_robot_set(suit.primary) {
+        if let Some(set) = self.atlas.get_robot_set(suit.cache_key()) {
             for (id, src) in [
                 ("lab-rb-left", set.walk_frame(Direction::Left, wf)),
                 ("lab-rb-down", set.walk_frame(Direction::Down, wf)),

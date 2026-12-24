@@ -393,8 +393,8 @@ impl App {
                 <td>The original <code>anskten2.gif</code> sprite sheet stores <strong>{fc} portraits</strong> in a clean grid. Slicing each portrait into <strong>Top</strong> (hair/hat), <strong>Middle</strong> (eyes/glasses), and <strong>Bottom</strong> (mouth/chin) produces <strong>{combos}</strong> unique faces.</td>
               </tr>
               <tr>
-                <td><strong>Suit Recoloring</strong></td>
-                <td>The robot sprite sheet (<code>graphics.gif</code>) uses a neutral base suit ramp dynamically remapped to any chosen RGB color with 2-tone perceptual shading while preserving crisp black pixel outlines, visor highlights, and metal boots.</td>
+                <td><strong>Suit &amp; Face Glass Recoloring</strong></td>
+                <td>The robot sprite sheet uses a neutral base suit ramp dynamically remapped to any chosen RGB color with 2-tone perceptual shading, plus custom <strong>Face Glass (Visor)</strong> tinting <span class="custom-tag">CUSTOM</span> — preserving crisp black pixel outlines, white specular glass reflections, and metal boots.</td>
               </tr>
               <tr>
                 <td><strong>In-Game Speech Bubbles</strong></td>

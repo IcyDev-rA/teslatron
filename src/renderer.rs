@@ -172,7 +172,7 @@ impl<'a> ArenaRenderer<'a> {
         for p in players {
             if !p.alive {
                 if let Some((dx, dy)) = p.death_pos {
-                    if let Some(set) = self.atlas.get_robot_set(p.suit.primary) {
+                    if let Some(set) = self.atlas.get_robot_set(p.suit.cache_key()) {
                         self.draw_tall_robot_sprite(&set.death[p.death_frame()], dx, dy);
                     }
                 }
@@ -239,7 +239,7 @@ impl<'a> ArenaRenderer<'a> {
     }
 
     fn draw_robot(&self, player: &Player, elapsed: f64, is_winner: bool) {
-        let Some(set) = self.atlas.get_robot_set(player.suit.primary) else {
+        let Some(set) = self.atlas.get_robot_set(player.suit.cache_key()) else {
             return;
         };
 
@@ -314,7 +314,7 @@ impl<'a> ArenaRenderer<'a> {
     fn draw_desync_phantoms(&self, alive_players: &[&Player]) {
         for p in alive_players {
             if p.desync_active && (p.remote_x - p.x).hypot(p.remote_y - p.y) > 0.22 {
-                if let Some(set) = self.atlas.get_robot_set(p.suit.primary) {
+                if let Some(set) = self.atlas.get_robot_set(p.suit.cache_key()) {
                     let sp = set.walk_frame(p.desync_dir, p.walk_frame());
                     self.ctx.save();
                     self.ctx.set_global_alpha(0.36);

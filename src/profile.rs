@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::config::{
-    Difficulty, FaceConfig, SuitColor, FACE_COUNT, GUEST_ADJECTIVES, GUEST_ANIMALS, SUIT_PRESETS,
+    default_visor_hex, Difficulty, FaceConfig, SuitColor, DEFAULT_VISOR_HEX, FACE_COUNT,
+    GUEST_ADJECTIVES, GUEST_ANIMALS, SUIT_PRESETS,
 };
 // [CUSTOM FEATURE] Persisted keyboard & gamepad bindings
 use crate::input::ControlBindings;
@@ -43,6 +44,9 @@ impl Default for ProfileStats {
 pub struct UserProfile {
     pub name: String,
     pub suit_hex: String,
+    /// [CUSTOM FEATURE] Customizable robot suit face glass (helmet visor) RGB hex.
+    #[serde(default = "default_visor_hex")]
+    pub visor_hex: String,
     pub face: FaceConfig,
     pub sound_enabled: bool,
     pub stats: ProfileStats,
@@ -60,6 +64,7 @@ impl UserProfile {
         Self {
             name: format!("{adj} {animal}"),
             suit_hex: SUIT_PRESETS[0].1.to_string(),
+            visor_hex: DEFAULT_VISOR_HEX.to_string(),
             face: FaceConfig::matched(f_idx),
             sound_enabled: true,
             stats: ProfileStats::default(),
@@ -102,7 +107,7 @@ impl UserProfile {
             .find(|(_, hex)| hex.eq_ignore_ascii_case(&self.suit_hex))
             .map(|(lbl, _)| *lbl)
             .unwrap_or("Custom");
-        SuitColor::from_hex(&self.suit_hex, label)
+        SuitColor::from_hex_and_visor(&self.suit_hex, label, &self.visor_hex)
     }
 
     pub fn record_match(&mut self, won: bool, eliminations: u32, diff: Difficulty) -> i32 {

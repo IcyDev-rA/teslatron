@@ -446,6 +446,14 @@ impl App {
                 self.sound.play_ui_click();
                 self.render_all();
             }
+            // [CUSTOM FEATURE] Suit helmet face glass (visor) tint preset
+            "lab-visor" => {
+                if let Some(ref mut d) = self.lab_draft {
+                    d.visor_hex = val;
+                }
+                self.sound.play_ui_click();
+                self.render_all();
+            }
             "lab-part" => {
                 if let Some((part, delta_s)) = val.split_once(':') {
                     let delta: i32 = delta_s.parse().unwrap_or(0);
@@ -609,6 +617,13 @@ impl App {
                 }
                 self.paint_lab_previews();
             }
+            "lab-visor-picker" => {
+                let hex = inp.value();
+                if let Some(ref mut d) = self.lab_draft {
+                    d.visor_hex = hex;
+                }
+                self.paint_lab_previews();
+            }
             _ => {}
         }
     }
@@ -622,6 +637,11 @@ impl App {
         } else if inp.id() == "lab-color-picker" {
             if let Some(ref mut d) = self.lab_draft {
                 d.suit_hex = inp.value();
+            }
+            self.render_all();
+        } else if inp.id() == "lab-visor-picker" {
+            if let Some(ref mut d) = self.lab_draft {
+                d.visor_hex = inp.value();
             }
             self.render_all();
         } else if inp.get_attribute("data-action").as_deref() == Some("settings-toggle-stick") {

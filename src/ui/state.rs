@@ -3,7 +3,8 @@ use std::collections::HashSet;
 use web_sys::{Document, Element, HtmlCanvasElement};
 
 use crate::config::{
-    bot_face_preset, default_seat_suit, Difficulty, FaceConfig, SuitColor, FACE_COUNT, SUIT_PRESETS,
+    bot_face_preset, default_seat_suit, Difficulty, FaceConfig, SuitColor, FACE_COUNT,
+    SUIT_PRESETS, VISOR_PRESETS,
 };
 // [CUSTOM FEATURE] Toggleable lobby custom mutators & arcade polish
 use crate::custom::CustomRules;
@@ -551,7 +552,7 @@ impl RoomState {
 
     pub fn sync_host_profile(&mut self, profile: &UserProfile, wanted_suit: &SuitColor) {
         if let Some(host) = self.seats.first_mut() {
-            let old_suit = host.suit.clone();
+            let old_suit = SuitColor::from_hex(&host.suit.hex, &host.suit.label);
             host.name = profile.name.clone();
             host.face = profile.face;
             host.suit = wanted_suit.clone();
@@ -580,6 +581,8 @@ impl RoomState {
 pub struct LabDraft {
     pub name: String,
     pub suit_hex: String,
+    /// [CUSTOM FEATURE] Helmet face glass (visor) RGB hex draft.
+    pub visor_hex: String,
     pub face: FaceConfig,
 }
 
@@ -588,6 +591,7 @@ impl LabDraft {
         Self {
             name: profile.name.clone(),
             suit_hex: profile.suit_hex.clone(),
+            visor_hex: profile.visor_hex.clone(),
             face: profile.face,
         }
     }
@@ -615,6 +619,7 @@ impl LabDraft {
         self.randomize_face();
         let mut rng = Rng::from_entropy();
         self.suit_hex = SUIT_PRESETS[rng.gen_range(SUIT_PRESETS.len())].1.to_string();
+        self.visor_hex = VISOR_PRESETS[rng.gen_range(VISOR_PRESETS.len())].1.to_string();
     }
 
     pub fn commit_to_profile(self, profile: &mut UserProfile) {
@@ -623,6 +628,7 @@ impl LabDraft {
             profile.name = clean.to_string();
         }
         profile.suit_hex = self.suit_hex;
+        profile.visor_hex = self.visor_hex;
         profile.face = self.face.normalized();
         profile.save();
     }

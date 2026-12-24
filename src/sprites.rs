@@ -8,11 +8,23 @@ use crate::config::{Direction, FaceConfig, PowerUpType, SuitColor, FACE_COUNT};
 static GRAPHICS_RLE: &[u8] = include_bytes!("../assets/sprites/graphics.rle");
 static FACES_RLE: &[u8] = include_bytes!("../assets/sprites/faces.rle");
 
-// Exact magenta key colors in graphics.gif that represent the customizable robot suit
+// Exact magenta key colors in graphics.rle that represent the customizable robot suit
 const SUIT_KEY_LIGHT: [u8; 3] = [171, 0, 147];
 const SUIT_KEY_DARK: [u8; 3] = [71, 0, 61];
 
-// Exact horizontal cut rows inside each 29x39 face cell (y=1..40 in faces.gif)
+// [CUSTOM FEATURE] Exact ice-blue key colors in graphics.rle exclusive to the helmet face glass (visor)
+const VISOR_KEY_LIGHT: [u8; 3] = [115, 190, 247];
+const VISOR_KEY_DARK: [u8; 3] = [0, 96, 147];
+
+#[derive(Clone, Copy)]
+struct RobotRecolor {
+    suit_light: [u8; 3],
+    suit_dark: [u8; 3],
+    visor_light: [u8; 3],
+    visor_dark: [u8; 3],
+}
+
+// Exact horizontal cut rows inside each 29x39 face cell (y=1..40 in faces.rle)
 const FACE_TOP_END: usize = 15; // Top hair/hat/forehead: y=1..15 (14px)
 const FACE_MID_END: usize = 25; // Mid eyes/glasses/nose: y=15..25 (10px)
                                 // Bot mouth/beard/shirt: y=25..40 (15px)
@@ -55,7 +67,7 @@ impl IndexedSheet {
         sy: usize,
         sw: usize,
         sh: usize,
-        recolor: Option<([u8; 3], [u8; 3])>,
+        recolor: Option<RobotRecolor>,
     ) -> HtmlCanvasElement {
         let (canvas, ctx) = make_canvas(doc, sw as u32, sh as u32);
         let mut rgba = vec![0u8; sw * sh * 4];
@@ -72,15 +84,24 @@ impl IndexedSheet {
                 let p_idx = self.pixels[src_y * self.w + src_x] as usize;
                 let mut c = self.palette[p_idx];
                 if c[3] > 0 {
-                    if let Some((light, dark)) = recolor {
-                        if [c[0], c[1], c[2]] == SUIT_KEY_LIGHT {
-                            c[0] = light[0];
-                            c[1] = light[1];
-                            c[2] = light[2];
-                        } else if [c[0], c[1], c[2]] == SUIT_KEY_DARK {
-                            c[0] = dark[0];
-                            c[1] = dark[1];
-                            c[2] = dark[2];
+                    if let Some(rc) = recolor {
+                        let rgb = [c[0], c[1], c[2]];
+                        if rgb == SUIT_KEY_LIGHT {
+                            c[0] = rc.suit_light[0];
+                            c[1] = rc.suit_light[1];
+                            c[2] = rc.suit_light[2];
+                        } else if rgb == SUIT_KEY_DARK {
+                            c[0] = rc.suit_dark[0];
+                            c[1] = rc.suit_dark[1];
+                            c[2] = rc.suit_dark[2];
+                        } else if rgb == VISOR_KEY_LIGHT {
+                            c[0] = rc.visor_light[0];
+                            c[1] = rc.visor_light[1];
+                            c[2] = rc.visor_light[2];
+                        } else if rgb == VISOR_KEY_DARK {
+                            c[0] = rc.visor_dark[0];
+                            c[1] = rc.visor_dark[1];
+                            c[2] = rc.visor_dark[2];
                         }
                     }
                 }
@@ -223,8 +244,8 @@ pub struct SpriteAtlas {
     pub mini_heart: HtmlCanvasElement,
     pub open_seat_avatar: HtmlCanvasElement,
 
-    // Dynamically recolored robot sprite sets keyed by primary suit RGB
-    robot_cache: HashMap<[u8; 3], RobotSpriteSet>,
+    // Dynamically recolored robot sprite sets keyed by (suit primary RGB, face glass RGB)
+    robot_cache: HashMap<([u8; 3], [u8; 3]), RobotSpriteSet>,
 }
 
 impl SpriteAtlas {
@@ -316,9 +337,14 @@ impl SpriteAtlas {
     }
 
     pub fn ensure_robot_set(&mut self, doc: &Document, suit: &SuitColor) -> &RobotSpriteSet {
-        let key = suit.primary;
+        let key = suit.cache_key();
         if !self.robot_cache.contains_key(&key) {
-            let recolor = Some((suit.primary, suit.dark));
+            let recolor = Some(RobotRecolor {
+                suit_light: suit.primary,
+                suit_dark: suit.dark,
+                visor_light: suit.visor_light,
+                visor_dark: suit.visor_dark,
+            });
             let g = &self.graphics;
             let set = RobotSpriteSet {
                 left: std::array::from_fn(|i| g.slice_to_canvas(doc, i * 27, 99, 27, 46, recolor)),
@@ -334,8 +360,8 @@ impl SpriteAtlas {
         self.robot_cache.get(&key).unwrap()
     }
 
-    pub fn get_robot_set(&self, primary: [u8; 3]) -> Option<&RobotSpriteSet> {
-        self.robot_cache.get(&primary)
+    pub fn get_robot_set(&self, key: ([u8; 3], [u8; 3])) -> Option<&RobotSpriteSet> {
+        self.robot_cache.get(&key)
     }
 
     pub fn powerup_sprite(&self, kind: PowerUpType, frame: usize) -> &HtmlCanvasElement {

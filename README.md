@@ -5,7 +5,7 @@ A **100% Rust + WebAssembly** browser restoration of the early-2000s Ninja Games
 ## Highlights
 
 - **Classic 2002 Core**: 13×11 grid, 4 original maps (`Standard`, `One Passage`, `Walls`, `Hearts`), 3-heart survival with electric zap & crackling static invulnerability, 4 power-ups (`Bomb`, `Lightning`, `Boot`, `Heart`), chain-detonating beams, `Enter` speech bubbles, `20:00` / `4:00` timers, dynamically paced Sudden Death, and the classic half-tile block walk glitch.
-- **Custom Additions (`[CUSTOM]`)**: 4 new symmetrical arenas (`Crossfire`, `Citadel`, `Volt Spiral`, `Power Vault`), Lobby map voting, 4-tier tactical BFS bots (`Lv.1 Easy`–`Lv.4 Master`), Local 2P, optional mutators (*Bomb Kick*, *2× Loot*, *Mega Start*, *Callouts* — or one-click **Pure 2002**), universal browser Gamepad support + remappable hotkeys, live Title Hall of Fame ladder (up to **Tesla God**), Character Lab (`35,937` face combos + RGB suit paint), and an internal 7-chapter Teslatron Wiki.
+- **Custom Additions (`[CUSTOM]`)**: 4 new symmetrical arenas (`Crossfire`, `Citadel`, `Volt Spiral`, `Power Vault`), Lobby map voting, 4-tier tactical BFS bots (`Lv.1 Easy`–`Lv.4 Master`), Local 2P, optional mutators (*Bomb Kick*, *2× Loot*, *Mega Start*, *Callouts* — or one-click **Pure 2002**), universal browser Gamepad support + remappable hotkeys, live Title Hall of Fame ladder (up to **Tesla God**), Character Lab (`35,937` face combos + RGB suit & face glass paint), and an internal 7-chapter Teslatron Wiki.
 
 ## Default Controls *(Remappable in Settings)*
 

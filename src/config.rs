@@ -184,6 +184,103 @@ impl std::str::FromStr for Difficulty {
     }
 }
 
+/// Classic 2002 Ninja Games ice-blue helmet face glass palette (exact pixels in graphics.rle)
+pub const DEFAULT_VISOR_HEX: &str = "#73bef7";
+pub const DEFAULT_VISOR_LIGHT: [u8; 3] = [115, 190, 247];
+pub const DEFAULT_VISOR_DARK: [u8; 3] = [0, 96, 147];
+
+pub fn default_visor_hex() -> String {
+    DEFAULT_VISOR_HEX.to_string()
+}
+
+fn default_visor_light() -> [u8; 3] {
+    DEFAULT_VISOR_LIGHT
+}
+
+fn default_visor_dark() -> [u8; 3] {
+    DEFAULT_VISOR_DARK
+}
+
+/// [CUSTOM FEATURE] 10 helmet face glass (visor) tint presets; index 0 is exact classic 2002 ice blue.
+pub const VISOR_PRESETS: [(&str, &str); 10] = [
+    ("Classic Ice", "#73bef7"),
+    ("Cyber Cyan", "#2ee8ff"),
+    ("Solar Gold", "#ffd238"),
+    ("Plasma Red", "#ff3b4e"),
+    ("Toxic Lime", "#48f06a"),
+    ("Nova Pink", "#ff5ce1"),
+    ("Ultraviolet", "#9b6bff"),
+    ("Sunset Amber", "#ff8c2b"),
+    ("Chrome Mirror", "#dce6f0"),
+    ("Stealth Smoke", "#3b4654"),
+];
+
+/// Compute a crisp glossy 2-tone visor ramp `(light, dark)` from any custom RGB hex.
+/// Preserves the exact 2002 `[115, 190, 247]` / `[0, 96, 147]` ramp for Classic Ice (`#73bef7`).
+pub fn compute_visor_ramp(visor_hex: &str) -> (String, [u8; 3], [u8; 3]) {
+    let raw = parse_hex_rgb(visor_hex).unwrap_or(DEFAULT_VISOR_LIGHT);
+    let canonical = format!("#{:02x}{:02x}{:02x}", raw[0], raw[1], raw[2]);
+
+    if raw == DEFAULT_VISOR_LIGHT {
+        return (canonical, DEFAULT_VISOR_LIGHT, DEFAULT_VISOR_DARK);
+    }
+
+    // Keep dark smoked visors sleek without merging completely into the #000000 helmet outline
+    let raw_luma = 0.299 * (raw[0] as f32) + 0.587 * (raw[1] as f32) + 0.114 * (raw[2] as f32);
+    let light = if raw_luma < 44.0 {
+        let lift = (44.0 - raw_luma) * 0.85;
+        [
+            ((raw[0] as f32) + lift).round().clamp(0.0, 255.0) as u8,
+            ((raw[1] as f32) + lift).round().clamp(0.0, 255.0) as u8,
+            ((raw[2] as f32) + lift).round().clamp(0.0, 255.0) as u8,
+        ]
+    } else {
+        raw
+    };
+
+    // Deep glossy glass rim shading (matches original ice-blue glass contrast ratio ~0.46)
+    let (mut dr, mut dg, mut db) = if light[0] > 185 && light[1] > 155 && light[2] < 105 {
+        // Warm golden-amber shadow for gold/yellow visors
+        (
+            (light[0] as f32) * 0.58,
+            (light[1] as f32) * 0.40,
+            (light[2] as f32) * 0.22,
+        )
+    } else {
+        // Push glass shadow slightly deeper & richer like #73bef7 -> #006093
+        let max_c = light[0].max(light[1]).max(light[2]).max(1) as f32;
+        let min_c = light[0].min(light[1]).min(light[2]) as f32;
+        let sat = (max_c - min_c) / max_c;
+        let boost_ch = |c: u8| -> f32 {
+            let cf = c as f32;
+            let rel = cf / max_c;
+            let k = if sat > 0.15 {
+                0.24 + 0.34 * rel
+            } else {
+                0.50
+            };
+            cf * k
+        };
+        (boost_ch(light[0]), boost_ch(light[1]), boost_ch(light[2]))
+    };
+
+    let dark_luma = 0.299 * dr + 0.587 * dg + 0.114 * db;
+    if dark_luma < 18.0 {
+        let add = (18.0 - dark_luma) * 0.85;
+        dr += add;
+        dg += add;
+        db += add;
+    }
+
+    let dark = [
+        dr.round().clamp(0.0, 255.0) as u8,
+        dg.round().clamp(0.0, 255.0) as u8,
+        db.round().clamp(0.0, 255.0) as u8,
+    ];
+
+    (canonical, light, dark)
+}
+
 /// Customizable robot suit color — works with both classic presets and any custom RGB hex!
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SuitColor {
@@ -193,10 +290,22 @@ pub struct SuitColor {
     pub dark: [u8; 3],
     pub card_bg: String,
     pub card_border: String,
+    /// [CUSTOM FEATURE] Customizable helmet face glass (visor) color & 2-tone shading ramp
+    #[serde(default = "default_visor_hex")]
+    pub visor_hex: String,
+    #[serde(default = "default_visor_light")]
+    pub visor_light: [u8; 3],
+    #[serde(default = "default_visor_dark")]
+    pub visor_dark: [u8; 3],
 }
 
 impl SuitColor {
     pub fn from_hex(hex: &str, label: &str) -> Self {
+        Self::from_hex_and_visor(hex, label, DEFAULT_VISOR_HEX)
+    }
+
+    /// [CUSTOM FEATURE] Build a robot suit palette with custom body color and custom helmet face glass color.
+    pub fn from_hex_and_visor(hex: &str, label: &str, visor_hex: &str) -> Self {
         let raw = parse_hex_rgb(hex).unwrap_or([0x1e, 0xa3, 0x38]);
 
         // Lift near-black custom colors slightly so robot silhouettes never merge into their #000000 outline
@@ -254,6 +363,8 @@ impl SuitColor {
         let border_g = ((raw[1] as f32) * 0.48).round() as u8;
         let border_b = ((raw[2] as f32) * 0.48).round() as u8;
 
+        let (visor_hex, visor_light, visor_dark) = compute_visor_ramp(visor_hex);
+
         Self {
             label: label.to_string(),
             hex: format!("#{:02x}{:02x}{:02x}", raw[0], raw[1], raw[2]),
@@ -261,7 +372,15 @@ impl SuitColor {
             dark,
             card_bg: format!("#{:02x}{:02x}{:02x}", card_r, card_g, card_b),
             card_border: format!("#{:02x}{:02x}{:02x}", border_r, border_g, border_b),
+            visor_hex,
+            visor_light,
+            visor_dark,
         }
+    }
+
+    /// Unique sprite-atlas cache key combining suit primary RGB and face glass RGB.
+    pub fn cache_key(&self) -> ([u8; 3], [u8; 3]) {
+        (self.primary, self.visor_light)
     }
 }
 
@@ -412,3 +531,58 @@ pub const CLASSIC_LEGENDS: [LegendEntry; 7] = [
     LegendEntry { name: "3DU4RDO", rating: 1120, wins: 14, kos: 47, suit_hex: "#df1b1b", face: (4, 1, 7) },
 ];
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classic_ice_visor_preserves_exact_2002_palette() {
+        let suit = SuitColor::from_hex("#1ea338", "Green");
+        assert_eq!(suit.visor_hex, DEFAULT_VISOR_HEX);
+        assert_eq!(suit.visor_light, DEFAULT_VISOR_LIGHT);
+        assert_eq!(suit.visor_dark, DEFAULT_VISOR_DARK);
+
+        let explicit = SuitColor::from_hex_and_visor("#1ea338", "Green", "#73BEF7");
+        assert_eq!(explicit.visor_light, [115, 190, 247]);
+        assert_eq!(explicit.visor_dark, [0, 96, 147]);
+    }
+
+    #[test]
+    fn custom_visor_presets_and_black_produce_readable_distinct_ramps() {
+        let mut keys = std::collections::HashSet::new();
+        for (label, hex) in VISOR_PRESETS {
+            let suit = SuitColor::from_hex_and_visor("#1ea338", label, hex);
+            let light_luma = 0.299 * (suit.visor_light[0] as f32)
+                + 0.587 * (suit.visor_light[1] as f32)
+                + 0.114 * (suit.visor_light[2] as f32);
+            let dark_luma = 0.299 * (suit.visor_dark[0] as f32)
+                + 0.587 * (suit.visor_dark[1] as f32)
+                + 0.114 * (suit.visor_dark[2] as f32);
+            assert!(
+                light_luma > dark_luma + 10.0,
+                "visor preset {label} should keep crisp 2-tone contrast: light={light_luma}, dark={dark_luma}"
+            );
+            assert!(
+                keys.insert(suit.cache_key()),
+                "visor preset {label} should have a distinct sprite cache key"
+            );
+        }
+
+        // Pure black custom RGB should still lift gently off the #000000 helmet outline
+        let black = SuitColor::from_hex_and_visor("#1ea338", "Custom", "#000000");
+        assert!(black.visor_light[0] >= 35);
+        assert!(black.visor_light[0] > black.visor_dark[0]);
+    }
+
+    #[test]
+    fn invalid_visor_hex_falls_back_to_classic_ice_and_cache_key_tracks_visor() {
+        let fallback = SuitColor::from_hex_and_visor("#1c52e8", "Blue", "not-a-hex");
+        assert_eq!(fallback.visor_hex, DEFAULT_VISOR_HEX);
+        assert_eq!(fallback.visor_light, DEFAULT_VISOR_LIGHT);
+        assert_eq!(fallback.visor_dark, DEFAULT_VISOR_DARK);
+
+        let gold = SuitColor::from_hex_and_visor("#1c52e8", "Blue", "#ffd238");
+        assert_eq!(fallback.primary, gold.primary);
+        assert_ne!(fallback.cache_key(), gold.cache_key());
+    }
+}
