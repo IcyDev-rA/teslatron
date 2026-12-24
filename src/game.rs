@@ -2,8 +2,8 @@ use crate::bot_ai::{BotPlanner, DangerMap};
 use crate::config::{
     bot_face_preset, default_seat_suit, Difficulty, Direction, PowerUpType, Tile,
     BOMB_PASS_THROUGH_DIST, CORNER_ASSIST, COUNTDOWN_SECONDS, GO_DISPLAY_SECONDS, GRID_H, GRID_W,
-    HALF_TILE_GLITCH_TOL, HITBOX_RADIUS, HURT_ZAP_DURATION, INVULNERABILITY_DURATION,
-    MATCH_DURATION, NAMEPLATE_SECONDS, SPAWN_POINTS,
+    HALF_TILE_GLITCH_TOL, HURT_ZAP_DURATION, INVULNERABILITY_DURATION, MATCH_DURATION,
+    NAMEPLATE_SECONDS, SPAWN_POINTS,
 };
 // [CUSTOM FEATURE] Isolated custom ruleset, Bomb Kick, callouts, bot banter & match awards
 use crate::custom::{self, BotBanterKind, CustomMatchState, CustomRules};
@@ -730,40 +730,86 @@ impl Game {
         false
     }
 
-    fn collides_at(&self, cx: f64, cy: f64, player_id: u32) -> bool {
-        let r = HITBOX_RADIUS;
-        let min_x = cx - r;
-        let max_x = cx + r;
-        let min_y = cy - r;
-        let max_y = cy + r;
+    /// Advances a 1D coordinate along an exact integer tile rail (`other_tile`), stopping cleanly
+    /// on exact tile centers whenever the next tile in `dir_sign` is blocked.
+    fn advance_along_rail(
+        &self,
+        mut pos: f64,
+        dir_sign: i32,
+        mut rem: f64,
+        other_tile: i32,
+        horizontal: bool,
+        player_id: u32,
+    ) -> f64 {
+        const EPS: f64 = 1e-6;
+        let max_tile = if horizontal {
+            (GRID_W - 1) as f64
+        } else {
+            (GRID_H - 1) as f64
+        };
 
-        if min_x < -0.49
-            || max_x > (GRID_W as f64) - 0.51
-            || min_y < -0.49
-            || max_y > (GRID_H as f64) - 0.51
-        {
-            return true;
-        }
-
-        let tx0 = (min_x + 0.5).floor() as i32;
-        let tx1 = (max_x + 0.5).floor() as i32;
-        let ty0 = (min_y + 0.5).floor() as i32;
-        let ty1 = (max_y + 0.5).floor() as i32;
-
-        for ty in ty0..=ty1 {
-            for tx in tx0..=tx1 {
-                if self.is_tile_blocked_for(tx, ty, player_id) {
-                    return true;
+        for _ in 0..4 {
+            if rem <= EPS {
+                break;
+            }
+            if dir_sign > 0 {
+                let cur_floor = (pos + EPS).floor() as i32;
+                let next_tile = cur_floor + 1;
+                let blocked = if horizontal {
+                    self.is_tile_blocked_for(next_tile, other_tile, player_id)
+                } else {
+                    self.is_tile_blocked_for(other_tile, next_tile, player_id)
+                };
+                if blocked {
+                    if (pos - (cur_floor as f64)).abs() <= EPS {
+                        pos = cur_floor as f64;
+                    }
+                    break;
+                }
+                let dist = (next_tile as f64) - pos;
+                if rem <= dist + EPS {
+                    pos = (pos + rem).min(next_tile as f64);
+                    break;
+                } else {
+                    pos = next_tile as f64;
+                    rem -= dist;
+                }
+            } else {
+                let cur_ceil = (pos - EPS).ceil() as i32;
+                let next_tile = cur_ceil - 1;
+                let blocked = if horizontal {
+                    self.is_tile_blocked_for(next_tile, other_tile, player_id)
+                } else {
+                    self.is_tile_blocked_for(other_tile, next_tile, player_id)
+                };
+                if blocked {
+                    if (pos - (cur_ceil as f64)).abs() <= EPS {
+                        pos = cur_ceil as f64;
+                    }
+                    break;
+                }
+                let dist = pos - (next_tile as f64);
+                if rem <= dist + EPS {
+                    pos = (pos - rem).max(next_tile as f64);
+                    break;
+                } else {
+                    pos = next_tile as f64;
+                    rem -= dist;
                 }
             }
         }
-        false
+
+        pos.clamp(0.0, max_tile)
     }
 
+    /// Classic tile-based grid-rail movement: horizontal movement travels strictly along integer
+    /// rows and vertical movement along integer columns, gliding smoothly onto the nearest open
+    /// rail when turning corners while preserving the precise half-tile block walk glitch.
     fn move_player_smooth(&mut self, idx: usize, dir: Direction, dt: f64) -> bool {
+        const RAIL_EPS: f64 = 1e-4;
+        const TURN_MULT: f64 = 1.15;
+
         let (dx_i, dy_i) = dir.delta();
-        let dx = dx_i as f64;
-        let dy = dy_i as f64;
         let pid = self.players[idx].id;
         let is_bot = self.players[idx].is_bot;
         let was_corner_sliding = self.players[idx].corner_sliding;
@@ -774,33 +820,25 @@ impl Game {
         let mut y = prev_y;
         let mut sliding_now = false;
 
-        if dx != 0.0 {
-            let next_x = x + dx * step;
-            if !self.collides_at(next_x, y, pid) {
-                x = next_x;
-                let target_y = y.round();
-                let diff_y = target_y - y;
-                if diff_y.abs() < 0.22 && !self.collides_at(x, target_y, pid) {
-                    y += diff_y.signum() * diff_y.abs().min(step * 0.9);
-                }
+        if dx_i != 0 {
+            let nearest_row = y.round();
+            if (y - nearest_row).abs() <= RAIL_EPS {
+                y = nearest_row;
+                x = self.advance_along_rail(x, dx_i, step, nearest_row as i32, true, pid);
             } else {
-                // Only yield corner-sliding when standing precisely on the half-tile seam (fresh, not mid-slide)
                 let precise_half_tile =
                     !is_bot && !was_corner_sliding && self.is_half_tile_into_block(idx, dir);
-                let mut slid = false;
-
                 if !precise_half_tile {
-                    let check_tx = (next_x + dx.signum() * HITBOX_RADIUS + 0.5).floor() as i32;
                     let cur_col = x.round() as i32;
+                    let next_col = cur_col + dx_i;
                     let r_lo = y.floor() as i32;
                     let best_row = [r_lo, r_lo + 1]
                         .into_iter()
                         .filter(|&row| {
                             let off = (row as f64) - y;
                             off.abs() <= CORNER_ASSIST
-                                && off.abs() > 0.004
-                                && !self.is_tile_blocked_for(check_tx, row, pid)
                                 && !self.is_tile_blocked_for(cur_col, row, pid)
+                                && !self.is_tile_blocked_for(next_col, row, pid)
                         })
                         .min_by(|&a, &b| {
                             let da = ((a as f64) - y).abs();
@@ -809,58 +847,41 @@ impl Game {
                         });
 
                     if let Some(target_row) = best_row {
-                        let offset = (target_row as f64) - y;
-                        let slide = offset.signum() * offset.abs().min(step * 1.25);
-                        if !self.collides_at(x, y + slide, pid) {
-                            y += slide;
-                            slid = true;
-                            sliding_now = true;
-                            // Advance forward immediately once the corner edge clears
-                            if !self.collides_at(next_x, y, pid) {
-                                x = next_x;
+                        let diff = (target_row as f64) - y;
+                        let align_step = step * TURN_MULT;
+                        if diff.abs() <= align_step {
+                            let used = diff.abs() / TURN_MULT;
+                            y = target_row as f64;
+                            let rem = (step - used).max(0.0);
+                            if rem > 1e-6 {
+                                x = self.advance_along_rail(x, dx_i, rem, target_row, true, pid);
                             }
+                        } else {
+                            y += diff.signum() * align_step;
+                            sliding_now = true;
                         }
                     }
                 }
-
-                if !slid || (x - prev_x).abs() < 0.0001 {
-                    let base = x.round();
-                    let limit = if dx > 0.0 {
-                        (base + (0.5 - HITBOX_RADIUS) - 0.002).min(next_x).max(x)
-                    } else {
-                        (base - (0.5 - HITBOX_RADIUS) + 0.002).max(next_x).min(x)
-                    };
-                    if !self.collides_at(limit, y, pid) {
-                        x = limit;
-                    }
-                }
             }
-        } else if dy != 0.0 {
-            let next_y = y + dy * step;
-            if !self.collides_at(x, next_y, pid) {
-                y = next_y;
-                let target_x = x.round();
-                let diff_x = target_x - x;
-                if diff_x.abs() < 0.22 && !self.collides_at(target_x, y, pid) {
-                    x += diff_x.signum() * diff_x.abs().min(step * 0.9);
-                }
+        } else if dy_i != 0 {
+            let nearest_col = x.round();
+            if (x - nearest_col).abs() <= RAIL_EPS {
+                x = nearest_col;
+                y = self.advance_along_rail(y, dy_i, step, nearest_col as i32, false, pid);
             } else {
                 let precise_half_tile =
                     !is_bot && !was_corner_sliding && self.is_half_tile_into_block(idx, dir);
-                let mut slid = false;
-
                 if !precise_half_tile {
-                    let check_ty = (next_y + dy.signum() * HITBOX_RADIUS + 0.5).floor() as i32;
                     let cur_row = y.round() as i32;
+                    let next_row = cur_row + dy_i;
                     let c_lo = x.floor() as i32;
                     let best_col = [c_lo, c_lo + 1]
                         .into_iter()
                         .filter(|&col| {
                             let off = (col as f64) - x;
                             off.abs() <= CORNER_ASSIST
-                                && off.abs() > 0.004
-                                && !self.is_tile_blocked_for(col, check_ty, pid)
                                 && !self.is_tile_blocked_for(col, cur_row, pid)
+                                && !self.is_tile_blocked_for(col, next_row, pid)
                         })
                         .min_by(|&a, &b| {
                             let da = ((a as f64) - x).abs();
@@ -869,28 +890,19 @@ impl Game {
                         });
 
                     if let Some(target_col) = best_col {
-                        let offset = (target_col as f64) - x;
-                        let slide = offset.signum() * offset.abs().min(step * 1.25);
-                        if !self.collides_at(x + slide, y, pid) {
-                            x += slide;
-                            slid = true;
-                            sliding_now = true;
-                            if !self.collides_at(x, next_y, pid) {
-                                y = next_y;
+                        let diff = (target_col as f64) - x;
+                        let align_step = step * TURN_MULT;
+                        if diff.abs() <= align_step {
+                            let used = diff.abs() / TURN_MULT;
+                            x = target_col as f64;
+                            let rem = (step - used).max(0.0);
+                            if rem > 1e-6 {
+                                y = self.advance_along_rail(y, dy_i, rem, target_col, false, pid);
                             }
+                        } else {
+                            x += diff.signum() * align_step;
+                            sliding_now = true;
                         }
-                    }
-                }
-
-                if !slid || (y - prev_y).abs() < 0.0001 {
-                    let base = y.round();
-                    let limit = if dy > 0.0 {
-                        (base + (0.5 - HITBOX_RADIUS) - 0.002).min(next_y).max(y)
-                    } else {
-                        (base - (0.5 - HITBOX_RADIUS) + 0.002).max(next_y).min(y)
-                    };
-                    if !self.collides_at(x, limit, pid) {
-                        y = limit;
                     }
                 }
             }
@@ -906,52 +918,44 @@ impl Game {
     }
 
     /// Returns true only when a human player is standing precisely on a half-tile seam along the
-    /// perpendicular axis (`|0.5 - offset| <= HALF_TILE_GLITCH_TOL`) and pushing directly into
-    /// a solid block/wall ahead (triggering the classic Teslatron walk-desync glitch).
+    /// perpendicular axis (`|0.5 - offset| <= HALF_TILE_GLITCH_TOL`) on an aligned grid rail and
+    /// pushing directly into a solid block/wall ahead (triggering the classic Teslatron walk glitch).
     fn is_half_tile_into_block(&self, idx: usize, dir: Direction) -> bool {
         let p = &self.players[idx];
         if p.is_bot {
             return false;
         }
         let (dx_i, dy_i) = dir.delta();
-        let dx = dx_i as f64;
-        let dy = dy_i as f64;
 
-        let perp_offset = if dx != 0.0 {
-            (p.y - p.y.round()).abs()
-        } else {
-            (p.x - p.x.round()).abs()
-        };
-        if (0.5 - perp_offset) > HALF_TILE_GLITCH_TOL {
-            return false;
-        }
-
-        // Probe only the leading edge directly ahead in `dir` so adjacent side walls never false-trigger
-        let r = HITBOX_RADIUS;
-        if dx != 0.0 {
-            let lead_x = (p.x + dx * (r + 0.12) + 0.5).floor() as i32;
-            let ty0 = (p.y - r + 0.5).floor() as i32;
-            let ty1 = (p.y + r + 0.5).floor() as i32;
-            for ty in ty0..=ty1 {
-                if Grid::in_bounds(lead_x, ty)
-                    && matches!(self.grid.get(lead_x, ty), Tile::Block | Tile::Wall)
-                {
-                    return true;
-                }
+        if dx_i != 0 {
+            if (p.x - p.x.round()).abs() > 0.08 {
+                return false;
             }
-        } else {
-            let lead_y = (p.y + dy * (r + 0.12) + 0.5).floor() as i32;
-            let tx0 = (p.x - r + 0.5).floor() as i32;
-            let tx1 = (p.x + r + 0.5).floor() as i32;
-            for tx in tx0..=tx1 {
-                if Grid::in_bounds(tx, lead_y)
-                    && matches!(self.grid.get(tx, lead_y), Tile::Block | Tile::Wall)
-                {
-                    return true;
-                }
+            let perp_offset = (p.y - p.y.round()).abs();
+            if (0.5 - perp_offset) > HALF_TILE_GLITCH_TOL {
+                return false;
             }
+            let ahead_x = p.x.round() as i32 + dx_i;
+            let r_lo = p.y.floor() as i32;
+            [r_lo, r_lo + 1].into_iter().any(|ty| {
+                Grid::in_bounds(ahead_x, ty)
+                    && matches!(self.grid.get(ahead_x, ty), Tile::Block | Tile::Wall)
+            })
+        } else {
+            if (p.y - p.y.round()).abs() > 0.08 {
+                return false;
+            }
+            let perp_offset = (p.x - p.x.round()).abs();
+            if (0.5 - perp_offset) > HALF_TILE_GLITCH_TOL {
+                return false;
+            }
+            let ahead_y = p.y.round() as i32 + dy_i;
+            let c_lo = p.x.floor() as i32;
+            [c_lo, c_lo + 1].into_iter().any(|tx| {
+                Grid::in_bounds(tx, ahead_y)
+                    && matches!(self.grid.get(tx, ahead_y), Tile::Block | Tile::Wall)
+            })
         }
-        false
     }
 
     pub fn try_place_bomb(&mut self, player_idx: usize) -> bool {
@@ -1555,9 +1559,8 @@ mod tests {
         game.grid.set(2, 1, Tile::Block);
         game.grid.set(3, 0, Tile::Floor);
 
-        // Position player 1 precisely on the half-tile Y seam (0.50) flush against the block
-        let flush_x = 1.0 + (0.5 - HITBOX_RADIUS) - 0.002;
-        game.players[0].x = flush_x;
+        // Position player 1 precisely on the half-tile Y seam (0.50) on exact rail x=1.0 against the block
+        game.players[0].x = 1.0;
         game.players[0].y = 0.50;
         game.players[0].reset_desync();
         let start_x = game.players[0].x;
@@ -1684,12 +1687,53 @@ mod tests {
                 );
             }
             assert!(
-                game.players[0].x > 1.0 && game.players[0].y.abs() < 0.2,
-                "player starting at y={start_y} should glide smoothly around corner into (1,0), got ({:.2}, {:.2})",
+                game.players[0].x > 1.0 && game.players[0].y.abs() < 1e-4,
+                "player starting at y={start_y} should glide onto exact row 0 and enter (1,0), got ({:.3}, {:.3})",
                 game.players[0].x,
                 game.players[0].y
             );
         }
+    }
+
+    #[test]
+    fn tile_rail_movement_locks_to_grid_even_in_open_plazas() {
+        let mut seats = demo_seats();
+        seats[0].is_bot = false;
+        seats[0].local_player_index = Some(0);
+        seats[1].is_bot = false;
+        seats[1].local_player_index = Some(1);
+        seats.truncate(2);
+
+        let mut game = Game::new(MapId::Standard, &seats, false, false, Some(44));
+        game.phase = GamePhase::Playing;
+        for y in 0..3 {
+            for x in 0..3 {
+                game.grid.set(x, y, Tile::Floor);
+            }
+        }
+        // Start mid-step horizontally at (0.35, 0.0) in a wide-open 3x3 plaza and press Down
+        game.players[0].x = 0.35;
+        game.players[0].y = 0.0;
+        let walk_down = PlayerInputState {
+            move_dir: Some(Direction::Down),
+            plant_bomb: false,
+        };
+        let idle = PlayerInputState::default();
+
+        for _ in 0..25 {
+            game.step(1.0 / 60.0, walk_down, idle);
+            // Must never travel vertically while off-rail (x must be exact integer whenever y > 0)
+            if game.players[0].y > 1e-4 {
+                assert!(
+                    (game.players[0].x - game.players[0].x.round()).abs() < 1e-4,
+                    "vertical travel must stay strictly locked to an integer column, got ({:.3}, {:.3})",
+                    game.players[0].x,
+                    game.players[0].y
+                );
+            }
+        }
+        assert!((game.players[0].x - 0.0).abs() < 1e-4);
+        assert!(game.players[0].y > 0.8);
     }
 
     #[test]
@@ -1706,7 +1750,6 @@ mod tests {
             plant_bomb: false,
         };
         let idle = PlayerInputState::default();
-        let flush_x = (0.5 - HITBOX_RADIUS) - 0.002;
 
         // 1. Precise half-tile (y = 0.50) at a corner (1,0)=Floor, (1,1)=Wall triggers glitch cleanly
         let mut game = Game::new(MapId::Standard, &seats, false, false, Some(33));
@@ -1715,17 +1758,17 @@ mod tests {
         game.grid.set(0, 1, Tile::Floor);
         game.grid.set(1, 0, Tile::Floor);
         game.grid.set(1, 1, Tile::Wall);
-        game.players[0].x = flush_x;
+        game.players[0].x = 0.0;
         game.players[0].y = 0.50;
         game.players[0].reset_desync();
         for _ in 0..20 {
             game.step(1.0 / 60.0, walk_right, idle);
         }
         assert!(game.players[0].desync_active, "precise y=0.50 on corner should trigger glitch");
-        assert!((game.players[0].x - flush_x).abs() < 0.01);
+        assert!(game.players[0].x.abs() < 1e-4);
         assert!(game.players[0].perceived_pos().0 > 1.0);
 
-        // 2. Pushing dead-center into a wall (y = 1.0) stops cleanly with proper clearance and NO shadow
+        // 2. Pushing dead-center into a wall (y = 1.0) stops dead-center on tile (0,1) with NO shadow
         game.players[0].x = 0.0;
         game.players[0].y = 1.0;
         game.players[0].reset_desync();
@@ -1737,13 +1780,13 @@ mod tests {
             );
         }
         assert!(
-            game.players[0].x <= 0.06,
-            "robot should stop cleanly before clipping into wall (got x={:.3})",
+            game.players[0].x.abs() < 1e-4,
+            "robot should stop dead-center on tile (0,1) against wall (got x={:.3})",
             game.players[0].x
         );
 
         // 3. Bots must never trigger the half-tile desync shadow
-        game.players[1].x = flush_x;
+        game.players[1].x = 0.0;
         game.players[1].y = 0.50;
         game.players[1].reset_desync();
         assert!(!game.is_half_tile_into_block(1, Direction::Right));
