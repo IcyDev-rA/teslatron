@@ -630,7 +630,7 @@ impl Game {
                 if moved {
                     self.players[i].reset_desync();
                     self.players[i].is_moving = true;
-                    self.players[i].walk_phase += dt * (7.0 + spd_lvl * 1.1);
+                    self.players[i].walk_phase += dt * (5.2 + spd_lvl * 0.75);
                 } else if self.custom_rules.kick_bombs
                     && custom::try_kick_bomb_ahead(
                         i,
@@ -643,7 +643,7 @@ impl Game {
                     // [CUSTOM FEATURE] Bomb Kick: walking into a solid bomb slides it down the corridor
                     self.players[i].reset_desync();
                     self.players[i].is_moving = true;
-                    self.players[i].walk_phase += dt * (7.0 + spd_lvl * 1.1);
+                    self.players[i].walk_phase += dt * (5.2 + spd_lvl * 0.75);
                     self.custom_state.record_bomb_kicked(self.players[i].id);
                     if !self.is_preview_demo {
                         self.events.push(GameEvent::PlayBombKick);
@@ -665,7 +665,7 @@ impl Game {
                     self.players[i].remote_y = (self.players[i].remote_y + (dy_i as f64) * step)
                         .clamp(0.0, (GRID_H - 1) as f64);
                     self.players[i].is_moving = true;
-                    self.players[i].walk_phase += dt * (7.0 + spd_lvl * 1.1);
+                    self.players[i].walk_phase += dt * (5.2 + spd_lvl * 0.75);
                 } else {
                     self.players[i].reset_desync();
                     self.players[i].is_moving = false;

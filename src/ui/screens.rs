@@ -882,7 +882,7 @@ impl App {
         let suit = SuitColor::from_hex(&draft.suit_hex, "Custom");
         self.atlas.ensure_robot_set(&self.doc, &suit);
 
-        let step = (self.lab_anim_elapsed * 6.5) as usize;
+        let step = (self.lab_anim_elapsed * 4.5) as usize;
         const WALK_SEQ: [usize; 8] = [0, 1, 2, 3, 4, 3, 2, 1];
         let wf = WALK_SEQ[step % WALK_SEQ.len()];
         let vf = step % 3;

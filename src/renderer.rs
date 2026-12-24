@@ -160,7 +160,7 @@ impl<'a> ArenaRenderer<'a> {
     }
 
     fn draw_sudden_death_edge(&self, elapsed: f64) {
-        let pulse = 0.14 + (elapsed * 8.0).sin() * 0.08;
+        let pulse = 0.14 + (elapsed * 5.0).sin() * 0.07;
         self.ctx
             .set_fill_style_str(&format!("rgba(255, 60, 20, {pulse:.3})"));
         self.ctx.fill_rect(0.0, 0.0, self.w, self.ts * 0.22);
@@ -244,10 +244,10 @@ impl<'a> ArenaRenderer<'a> {
         };
 
         let sprite = if is_winner {
-            let f = ((elapsed * 7.0) as usize) % 3;
+            let f = ((elapsed * 4.5) as usize) % 3;
             &set.victory[f]
         } else if player.hurt_flash > 0.0 {
-            let f = ((elapsed * 16.0) as usize) % 2;
+            let f = ((elapsed * 10.0) as usize) % 2;
             &set.zap[f]
         } else {
             set.walk_frame(player.direction, player.walk_frame())
@@ -265,7 +265,7 @@ impl<'a> ArenaRenderer<'a> {
         let scale = (self.ts / (SPRITE_PX as f64)).round().max(1.0);
         let cx = ((player.x + 0.5) * self.ts).round();
         let cy = ((player.y + 0.34) * self.ts).round();
-        let tick = ((elapsed * 15.0) as u32).wrapping_add(player.id.wrapping_mul(17));
+        let tick = ((elapsed * 9.5) as u32).wrapping_add(player.id.wrapping_mul(17));
         let count = if player.invuln_timer < 0.35 { 3 } else { 6 };
 
         // Deterministic pixel-snapped bolt & spark positions hugging the suit silhouette
@@ -332,7 +332,7 @@ impl<'a> ArenaRenderer<'a> {
         } else {
             (1.0 - (progress - 0.75) / 0.25).max(0.0)
         };
-        let anim = ((elapsed * 18.0) as usize + ex.seed as usize) % 4;
+        let anim = ((elapsed * 10.5) as usize + ex.seed as usize) % 4;
 
         self.ctx.save();
         self.ctx.set_global_alpha(alpha);

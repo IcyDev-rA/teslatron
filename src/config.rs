@@ -23,9 +23,9 @@ pub const CHAIN_DELAY: f64 = 0.065;
 pub const EXPLOSION_DURATION: f64 = 0.52;
 pub const INVULNERABILITY_DURATION: f64 = 2.0;
 pub const HURT_ZAP_DURATION: f64 = 0.78;
-pub const DEATH_ANIM_DURATION: f64 = 0.65;
+pub const DEATH_ANIM_DURATION: f64 = 0.80;
 pub const VICTORY_RETURN_DELAY: f64 = 4.0;
-pub const BLOCK_POP_DURATION: f64 = 0.30;
+pub const BLOCK_POP_DURATION: f64 = 0.38;
 
 pub const START_BOMBS: u8 = 1;
 pub const MAX_BOMBS: u8 = 7;

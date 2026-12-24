@@ -235,9 +235,9 @@ impl App {
         }
 
         if self.view == View::Lab {
-            let prev_step = (self.lab_anim_elapsed * 6.5) as u64;
+            let prev_step = (self.lab_anim_elapsed * 4.5) as u64;
             self.lab_anim_elapsed += raw_dt;
-            let cur_step = (self.lab_anim_elapsed * 6.5) as u64;
+            let cur_step = (self.lab_anim_elapsed * 4.5) as u64;
             if cur_step != prev_step {
                 self.paint_lab_robots();
             }

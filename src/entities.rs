@@ -246,7 +246,7 @@ impl Bomb {
 
     pub fn sprite_index(&self) -> usize {
         let progress = 1.0 - self.fuse.max(0.0) / self.max_fuse;
-        let freq = 4.0 + progress * 14.0;
+        let freq = 3.0 + progress * 5.5;
         let phase = ((self.max_fuse - self.fuse) * freq) as usize;
         // Cycle cleanly across the 3 authentic bomb blink frames (0, 1, 2, 1)
         const SEQ: [usize; 4] = [0, 1, 2, 1];
@@ -258,7 +258,7 @@ impl Bomb {
         if progress < 0.60 {
             return 1.0;
         }
-        let pulse = ((self.max_fuse - self.fuse) * 24.0).sin() * 0.05 * ((progress - 0.60) / 0.40);
+        let pulse = ((self.max_fuse - self.fuse) * 14.0).sin() * 0.045 * ((progress - 0.60) / 0.40);
         1.0 + pulse
     }
 }
@@ -342,7 +342,7 @@ impl PowerUp {
     }
 
     pub fn anim_frame(&self) -> usize {
-        ((self.age * 7.5) as usize) % 3
+        ((self.age * 4.5) as usize) % 3
     }
 }
 
