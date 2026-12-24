@@ -231,18 +231,18 @@ input[type="checkbox"]:checked::after {
 }
 
 .xp-title-icon {
-  width: 16px;
-  height: 16px;
+  width: 22px;
+  height: 22px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  filter: drop-shadow(1px 1px 0 rgba(0, 18, 84, 0.55));
+  filter: drop-shadow(0 1px 1px rgba(0, 14, 68, 0.75));
 }
 
 .xp-title-icon svg {
-  width: 16px;
-  height: 16px;
+  width: 22px;
+  height: 22px;
   display: block;
 }
 
@@ -605,8 +605,8 @@ input[type="checkbox"]:checked::after {
 }
 
 .xp-task-icon {
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -614,8 +614,8 @@ input[type="checkbox"]:checked::after {
 }
 
 .xp-task-icon svg {
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
   display: block;
 }
 

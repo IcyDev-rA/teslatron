@@ -1,25 +1,25 @@
-pub const ROBOT_LOGO_SVG: &str = r##"<svg viewBox="0 0 44 44" width="32" height="32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+pub const ROBOT_LOGO_SVG: &str = r##"<svg viewBox="5 1 34 39" width="22" height="22" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <defs>
     <linearGradient id="domeGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#c6f5ff"/>
-      <stop offset="55%" stop-color="#35b7ff"/>
-      <stop offset="100%" stop-color="#0d6ec2"/>
+      <stop offset="0%" stop-color="#dcf9ff"/>
+      <stop offset="52%" stop-color="#48c4ff"/>
+      <stop offset="100%" stop-color="#0f78d4"/>
     </linearGradient>
     <linearGradient id="collarGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#44d65c"/>
-      <stop offset="100%" stop-color="#137527"/>
+      <stop offset="0%" stop-color="#52e36a"/>
+      <stop offset="100%" stop-color="#17852d"/>
     </linearGradient>
   </defs>
-  <ellipse cx="22" cy="7" rx="5" ry="4" fill="#2cc449" stroke="#112018" stroke-width="2.5"/>
-  <path d="M10 26 C10 13, 14 7, 22 7 C30 7, 34 13, 34 26 Z" fill="url(#domeGrad)" stroke="#112018" stroke-width="2.5"/>
-  <ellipse cx="22" cy="19" rx="7" ry="5.5" fill="#0d4a7c" opacity="0.65"/>
-  <rect x="17" y="17.5" width="3.5" height="2" rx="1" fill="#ffffff"/>
-  <rect x="23.5" y="17.5" width="3.5" height="2" rx="1" fill="#ffffff"/>
-  <path d="M14 14 C15 11, 18 10, 20 10" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" fill="none" opacity="0.9"/>
-  <ellipse cx="22" cy="28" rx="15" ry="6.5" fill="url(#collarGrad)" stroke="#112018" stroke-width="2.5"/>
-  <path d="M9 28 L10 35 C10 38, 34 38, 34 35 L35 28" fill="url(#collarGrad)" stroke="#112018" stroke-width="2.5"/>
-  <circle cx="17" cy="33" r="2" fill="#ffffff" stroke="#112018" stroke-width="1.2"/>
-  <circle cx="27" cy="33" r="2" fill="#ff3b2f" stroke="#112018" stroke-width="1.2"/>
+  <ellipse cx="22" cy="6.5" rx="5.2" ry="4" fill="#35d154" stroke="#0d1c14" stroke-width="2.4"/>
+  <path d="M9.5 25.5 C9.5 12.5, 13.8 6.5, 22 6.5 C30.2 6.5, 34.5 12.5, 34.5 25.5 Z" fill="url(#domeGrad)" stroke="#0d1c14" stroke-width="2.4"/>
+  <ellipse cx="22" cy="18.8" rx="7.2" ry="5.5" fill="#0b467a" opacity="0.72"/>
+  <rect x="16.8" y="17.2" width="3.8" height="2.4" rx="1" fill="#ffffff"/>
+  <rect x="23.4" y="17.2" width="3.8" height="2.4" rx="1" fill="#ffffff"/>
+  <path d="M13.5 13.5 C14.8 10.6, 17.8 9.6, 20 9.6" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" fill="none" opacity="0.95"/>
+  <ellipse cx="22" cy="27.5" rx="15" ry="6.5" fill="url(#collarGrad)" stroke="#0d1c14" stroke-width="2.4"/>
+  <path d="M9 27.5 L10 34.8 C10 37.8, 34 37.8, 34 34.8 L35 27.5" fill="url(#collarGrad)" stroke="#0d1c14" stroke-width="2.4"/>
+  <circle cx="17" cy="32.8" r="2.1" fill="#ffffff" stroke="#0d1c14" stroke-width="1.2"/>
+  <circle cx="27" cy="32.8" r="2.1" fill="#ff3b2f" stroke="#0d1c14" stroke-width="1.2"/>
 </svg>"##;
 
 pub fn speaker_icon_svg(on: bool) -> &'static str {
