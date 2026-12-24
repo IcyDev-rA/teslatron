@@ -38,26 +38,47 @@ struct IndexedSheet {
 
 impl IndexedSheet {
     fn decode(data: &[u8]) -> Self {
+        if data.len() < 5 {
+            return Self {
+                w: 0,
+                h: 0,
+                palette: vec![[0, 0, 0, 0]],
+                pixels: Vec::new(),
+            };
+        }
         let w = u16::from_le_bytes([data[0], data[1]]) as usize;
         let h = u16::from_le_bytes([data[2], data[3]]) as usize;
         let num_colors = data[4] as usize;
         let mut pos = 5;
-        let mut palette = Vec::with_capacity(num_colors);
+        let mut palette = Vec::with_capacity(num_colors.max(1));
         for _ in 0..num_colors {
+            if pos + 4 > data.len() {
+                break;
+            }
             palette.push([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
             pos += 4;
         }
-        let mut pixels = Vec::with_capacity(w * h);
-        while pos + 1 < data.len() {
-            let run = data[pos] as usize;
+        if palette.is_empty() {
+            palette.push([0, 0, 0, 0]);
+        }
+        let total = w.saturating_mul(h);
+        let mut pixels = Vec::with_capacity(total);
+        while pos + 1 < data.len() && pixels.len() < total {
+            let run = (data[pos] as usize).min(total - pixels.len());
             let idx = data[pos + 1];
             pos += 2;
-            for _ in 0..run {
-                pixels.push(idx);
-            }
+            pixels.resize(pixels.len() + run, idx);
         }
-        pixels.resize(w * h, 0);
+        pixels.resize(total, 0);
         Self { w, h, palette, pixels }
+    }
+
+    fn pixel_rgba(&self, x: usize, y: usize) -> [u8; 4] {
+        if x >= self.w || y >= self.h {
+            return [0, 0, 0, 0];
+        }
+        let p_idx = self.pixels.get(y * self.w + x).copied().unwrap_or(0) as usize;
+        self.palette.get(p_idx).copied().unwrap_or([0, 0, 0, 0])
     }
 
     fn slice_to_canvas(
@@ -81,8 +102,7 @@ impl IndexedSheet {
                 if src_x >= self.w {
                     continue;
                 }
-                let p_idx = self.pixels[src_y * self.w + src_x] as usize;
-                let mut c = self.palette[p_idx];
+                let mut c = self.pixel_rgba(src_x, src_y);
                 if c[3] > 0 {
                     if let Some(rc) = recolor {
                         let rgb = [c[0], c[1], c[2]];
@@ -145,7 +165,7 @@ impl IndexedSheet {
                 if src_x >= self.w {
                     continue;
                 }
-                let c = self.palette[self.pixels[src_y * self.w + src_x] as usize];
+                let c = self.pixel_rgba(src_x, src_y);
                 let (dx, dy) = match turns {
                     0 => (col, row),
                     1 => (sh - 1 - row, col),
@@ -338,15 +358,15 @@ impl SpriteAtlas {
 
     pub fn ensure_robot_set(&mut self, doc: &Document, suit: &SuitColor) -> &RobotSpriteSet {
         let key = suit.cache_key();
-        if !self.robot_cache.contains_key(&key) {
+        let g = &self.graphics;
+        self.robot_cache.entry(key).or_insert_with(|| {
             let recolor = Some(RobotRecolor {
                 suit_light: suit.primary,
                 suit_dark: suit.dark,
                 visor_light: suit.visor_light,
                 visor_dark: suit.visor_dark,
             });
-            let g = &self.graphics;
-            let set = RobotSpriteSet {
+            RobotSpriteSet {
                 left: std::array::from_fn(|i| g.slice_to_canvas(doc, i * 27, 99, 27, 46, recolor)),
                 right: std::array::from_fn(|i| g.slice_to_canvas(doc, 135 + i * 27, 99, 27, 46, recolor)),
                 down: std::array::from_fn(|i| g.slice_to_canvas(doc, i * 31, 145, 31, 46, recolor)),
@@ -354,10 +374,8 @@ impl SpriteAtlas {
                 death: std::array::from_fn(|i| g.slice_to_canvas(doc, i * 31, 191, 31, 46, recolor)),
                 victory: std::array::from_fn(|i| g.slice_to_canvas(doc, 212 + i * 31, 191, 31, 46, recolor)),
                 zap: std::array::from_fn(|i| g.slice_to_canvas(doc, i * 49, 370, 49, 46, recolor)),
-            };
-            self.robot_cache.insert(key, set);
-        }
-        self.robot_cache.get(&key).unwrap()
+            }
+        })
     }
 
     pub fn get_robot_set(&self, key: ([u8; 3], [u8; 3])) -> Option<&RobotSpriteSet> {
@@ -403,8 +421,7 @@ impl SpriteAtlas {
             let src_x0 = face_idx * 30 + 1; // skip 1px black divider border
 
             for dx in 0..FW {
-                let p = self.faces.pixels[src_y * self.faces.w + (src_x0 + dx)] as usize;
-                let c = self.faces.palette[p];
+                let c = self.faces.pixel_rgba(src_x0 + dx, src_y);
                 if c[3] > 0 {
                     let dst = (dy * FW + dx) * 4;
                     if grayscale {
@@ -433,7 +450,9 @@ impl SpriteAtlas {
         }
 
         if let Ok(Some(tctx_obj)) = target.get_context("2d") {
-            let tctx: CanvasRenderingContext2d = tctx_obj.dyn_into().unwrap();
+            let Ok(tctx) = tctx_obj.dyn_into::<CanvasRenderingContext2d>() else {
+                return;
+            };
             tctx.set_image_smoothing_enabled(false);
             let tw = target.width() as f64;
             let th = target.height() as f64;

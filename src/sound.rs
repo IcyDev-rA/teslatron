@@ -20,6 +20,19 @@ impl SoundEngine {
         }
     }
 
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        if let Some(ref ctx) = self.ctx {
+            if enabled {
+                if ctx.state() == AudioContextState::Suspended {
+                    let _ = ctx.resume();
+                }
+            } else if ctx.state() == AudioContextState::Running {
+                let _ = ctx.suspend();
+            }
+        }
+    }
+
     fn ensure_ctx(&mut self) -> Option<&AudioContext> {
         if !self.enabled {
             return None;
@@ -59,7 +72,10 @@ impl SoundEngine {
         let Some(ctx) = self.ensure_ctx() else { return };
         let now = ctx.current_time();
         let sr = ctx.sample_rate();
-        let buf_len = (((sr as f64) * dur) as usize).max(1);
+        if !now.is_finite() || !sr.is_finite() || sr <= 0.0 {
+            return;
+        }
+        let buf_len = (((sr as f64) * dur) as usize).clamp(1, 192_000);
 
         if let (Ok(buf), Ok(src), Ok(filter), Ok(ngain)) = (
             ctx.create_buffer(1, buf_len as u32, sr),

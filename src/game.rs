@@ -531,10 +531,16 @@ impl Game {
             &mut self.bombs,
             &mut self.players,
         );
-        for victim_idx in crushed {
-            self.players[victim_idx].lives = 1;
-            self.players[victim_idx].invuln_timer = 0.0;
-            self.apply_damage(victim_idx, None);
+        if !crushed.is_empty() {
+            for victim_idx in crushed {
+                self.players[victim_idx].lives = 1;
+                self.players[victim_idx].invuln_timer = 0.0;
+                self.apply_damage(victim_idx, None);
+            }
+            self.check_win_condition();
+            if self.phase == GamePhase::Finished {
+                return;
+            }
         }
 
         if self.time_remaining <= 0.0 {
@@ -982,9 +988,10 @@ impl Game {
                     .iter_mut()
                     .find(|b| !b.exploded && b.x == nx && b.y == ny)
                 {
-                    other.trigger_chain();
-                    // [CUSTOM FEATURE] Telemetry for Chain Master award
-                    self.custom_state.record_chain_detonation(owner_id);
+                    if other.trigger_chain() {
+                        // [CUSTOM FEATURE] Telemetry for Chain Master award (counted once per chained bomb)
+                        self.custom_state.record_chain_detonation(owner_id);
+                    }
                     reach = i;
                     tiles.push((nx, ny));
                     break;
@@ -1836,5 +1843,97 @@ mod tests {
         assert_eq!(game.bombs[0].x, 5, "kicked bomb should stop cleanly against wall at x=6");
         assert_eq!(game.bombs[0].y, 0);
         assert!(game.bombs[0].custom_slide.is_none());
+    }
+
+    #[test]
+    fn sudden_death_crush_ends_match_before_remaining_tick_damage() {
+        let mut seats = demo_seats();
+        seats.truncate(2);
+        seats[0].is_bot = false;
+        seats[0].local_player_index = Some(0);
+        seats[1].is_bot = false;
+        seats[1].local_player_index = Some(1);
+
+        let mut cfg = MatchConfig::standard(MapId::OnePassage);
+        cfg.seed = Some(77);
+        cfg.sudden_death_enabled = true;
+        let mut game = Game::from_config(cfg, &seats);
+        game.phase = GamePhase::Playing;
+
+        // Put P0 on a safe center tile with a lethal bomb about to detonate on the exact same tick
+        game.grid.set(6, 5, Tile::Floor);
+        game.players[0].x = 6.0;
+        game.players[0].y = 5.0;
+        game.players[0].lives = 1;
+        game.players[0].invuln_timer = 0.0;
+        let mut lethal_bomb = Bomb::new(6, 5, game.players[1].id, 2, &[]);
+        lethal_bomb.fuse = 0.001;
+        game.bombs.push(lethal_bomb);
+
+        // Put P1 on the first Sudden Death spiral tile (0, 0) right as Sudden Death drops its wall
+        game.grid.set(0, 0, Tile::Floor);
+        game.players[1].x = 0.0;
+        game.players[1].y = 0.0;
+        game.sudden_death.active = true;
+        game.sudden_death.block_timer = 0.01;
+
+        let idle = PlayerInputState::default();
+        game.step(0.05, idle, idle);
+
+        assert_eq!(
+            game.phase,
+            GamePhase::Finished,
+            "Sudden Death crush should end the match immediately"
+        );
+        assert_eq!(game.winner_id, Some(game.players[0].id));
+        assert!(
+            game.players[0].alive && game.players[0].lives == 1,
+            "Winner should not take bomb damage later in the same tick after Sudden Death decided the match"
+        );
+    }
+
+    #[test]
+    fn bomb_trigger_chain_is_idempotent() {
+        let mut b = Bomb::new(3, 3, 0, 2, &[]);
+        assert!(b.trigger_chain(), "first chain trigger should arm timer");
+        assert!(
+            !b.trigger_chain(),
+            "subsequent chain triggers on the same bomb must return false"
+        );
+        b.exploded = true;
+        b.chain_timer = None;
+        assert!(!b.trigger_chain(), "exploded bomb must not trigger chain");
+    }
+
+    #[test]
+    fn danger_map_handles_out_of_bounds_safely() {
+        let mut rng = Rng::from_seed(1);
+        let grid = Grid::generate(MapId::OnePassage, &mut rng);
+        let dm = DangerMap::build(&grid, &[], &[]);
+        for &(x, y) in &[(-1, 0), (0, -5), (GRID_W as i32, 0), (0, GRID_H as i32), (-99, 99)] {
+            assert_eq!(dm.time_at(x, y), 0.0);
+            assert!(!dm.is_fire(x, y));
+        }
+    }
+
+    #[test]
+    fn sliding_bomb_never_tunnels_on_large_dt() {
+        let mut rng = Rng::from_seed(2);
+        let mut grid = Grid::generate(MapId::OnePassage, &mut rng);
+        for x in 0..4 {
+            grid.set(x, 0, Tile::Floor);
+        }
+        grid.set(4, 0, Tile::Wall);
+        let mut bomb = Bomb::new(1, 0, 0, 2, &[]);
+        bomb.custom_slide = Some(crate::custom::BombSlideState::new(1, 0, Direction::Right));
+        let mut bombs = vec![bomb];
+
+        // Even under an extreme dt spike, step is clamped and stops before the wall at x=4
+        for _ in 0..10 {
+            crate::custom::step_sliding_bombs(5.0, &grid, &mut bombs, &[], &[]);
+        }
+        assert_eq!(bombs[0].x, 3);
+        assert_eq!(bombs[0].y, 0);
+        assert!(bombs[0].custom_slide.is_none());
     }
 }

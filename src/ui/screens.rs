@@ -759,10 +759,9 @@ impl App {
     // SCREEN 3: CHARACTER LAB (3-PART FACE SLICER + LIVE RGB SUIT PAINT BAY)
     // -------------------------------------------------------------------------
     pub(super) fn render_lab_screen(&mut self, body: &Element) {
-        if self.lab_draft.is_none() {
-            self.lab_draft = Some(LabDraft::from_profile(&self.profile));
-        }
-        let draft = self.lab_draft.as_ref().unwrap();
+        let draft = self
+            .lab_draft
+            .get_or_insert_with(|| LabDraft::from_profile(&self.profile));
 
         let suit_swatches: String = SUIT_PRESETS
             .iter()
@@ -1300,7 +1299,9 @@ impl App {
         container.set_inner_html("");
 
         for p in &game.players {
-            let card = self.doc.create_element("div").unwrap();
+            let Ok(card) = self.doc.create_element("div") else {
+                continue;
+            };
             card.set_class_name("classic-roster-card");
             // Deep rich suit fill matching the original Java Applet screenshot (posion blue / 3DU4RDO crimson)
             let _ = card.set_attribute("style", &format!("background:{};", p.suit.shaded_bg(0.62)));
@@ -1329,12 +1330,14 @@ impl App {
                 h = make_meter("heart"),
             ));
 
-            let av_canvas: HtmlCanvasElement = card
+            let Some(av_canvas) = card
                 .query_selector(".classic-face-canvas")
-                .unwrap()
-                .unwrap()
-                .dyn_into()
-                .unwrap();
+                .ok()
+                .flatten()
+                .and_then(|el| el.dyn_into::<HtmlCanvasElement>().ok())
+            else {
+                continue;
+            };
             self.atlas.render_face(&self.doc, &p.face, &av_canvas, false);
 
             if let Ok(icons) = card.query_selector_all(".meter-icon-canvas") {

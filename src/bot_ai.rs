@@ -150,9 +150,11 @@ impl DangerMap {
                 }
             }
             trace_rays(b.x, b.y, b.range, grid, |tx, ty| {
-                let cell = &mut danger[ty as usize][tx as usize];
-                if bf < *cell {
-                    *cell = bf;
+                if Grid::in_bounds(tx, ty) {
+                    let cell = &mut danger[ty as usize][tx as usize];
+                    if bf < *cell {
+                        *cell = bf;
+                    }
                 }
             });
         }
@@ -161,10 +163,16 @@ impl DangerMap {
     }
 
     pub fn time_at(&self, x: i32, y: i32) -> f64 {
+        if !Grid::in_bounds(x, y) {
+            return 0.0;
+        }
         self.danger[y as usize][x as usize]
     }
 
     pub fn is_fire(&self, x: i32, y: i32) -> bool {
+        if !Grid::in_bounds(x, y) {
+            return false;
+        }
         self.active_fire[y as usize][x as usize]
     }
 }

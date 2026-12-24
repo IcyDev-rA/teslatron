@@ -238,9 +238,12 @@ impl Bomb {
         self.pass_through_ids.contains(&player_id)
     }
 
-    pub fn trigger_chain(&mut self) {
+    pub fn trigger_chain(&mut self) -> bool {
         if !self.exploded && self.chain_timer.is_none() {
             self.chain_timer = Some(CHAIN_DELAY);
+            true
+        } else {
+            false
         }
     }
 

@@ -5,6 +5,7 @@ mod state;
 mod wiki;
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use wasm_bindgen::closure::Closure;
@@ -57,6 +58,7 @@ pub struct App {
     pub(super) roster_dom: Vec<RosterItemDom>,
     pub(super) inline_chat_open: bool,
     pub(super) spectator_speed: u8,
+    pub(super) held_hotkeys: HashSet<String>,
 
     last_frame_ms: f64,
     accumulator: f64,
@@ -104,6 +106,7 @@ impl App {
             roster_dom: Vec::new(),
             inline_chat_open: false,
             spectator_speed: 1,
+            held_hotkeys: HashSet::new(),
             last_frame_ms: now,
             accumulator: 0.0,
             clock_sync_elapsed: 0.0,
@@ -116,7 +119,7 @@ impl App {
 
     pub(super) fn toggle_sfx(&mut self) {
         let next = !self.sound.enabled;
-        self.sound.enabled = next;
+        self.sound.set_enabled(next);
         self.profile.sound_enabled = next;
         self.profile.save();
         if next {
@@ -161,13 +164,14 @@ impl App {
         let f: RafCallback = Rc::new(RefCell::new(None));
         let g = Rc::clone(&f);
         let app_ref = Rc::clone(app);
+        let win = app.borrow().window.clone();
 
         *g.borrow_mut() = Some(Closure::new(move |now_ms: f64| {
             if let Ok(mut st) = app_ref.try_borrow_mut() {
                 st.tick_frame(now_ms);
-                if let Some(ref cb) = *f.borrow() {
-                    let _ = st.window.request_animation_frame(cb.as_ref().unchecked_ref());
-                }
+            }
+            if let Some(ref cb) = *f.borrow() {
+                let _ = win.request_animation_frame(cb.as_ref().unchecked_ref());
             }
         }));
 
@@ -180,7 +184,15 @@ impl App {
     }
 
     fn tick_frame(&mut self, now_ms: f64) {
-        let raw_dt = ((now_ms - self.last_frame_ms) / 1000.0).clamp(0.0, 0.05);
+        if !now_ms.is_finite() {
+            return;
+        }
+        let delta_secs = (now_ms - self.last_frame_ms) / 1000.0;
+        let raw_dt = if delta_secs.is_finite() {
+            delta_secs.clamp(0.0, 0.05)
+        } else {
+            0.0
+        };
         self.last_frame_ms = now_ms;
 
         // [CUSTOM FEATURE] Poll all connected browser controllers every frame
@@ -249,7 +261,7 @@ impl App {
         } else {
             1.0
         };
-        self.accumulator += raw_dt * speed_mult;
+        self.accumulator = (self.accumulator + raw_dt * speed_mult).min(FIXED_DT * 12.0);
 
         let mut pending_events = Vec::new();
         let mut steps = 0u8;
@@ -367,6 +379,7 @@ impl App {
         self.demo_canvas = None;
         self.inline_chat_open = false;
         self.spectator_speed = 1;
+        self.accumulator = 0.0;
 
         for s in &self.room.seats {
             self.atlas.ensure_robot_set(&self.doc, &s.suit);
@@ -409,6 +422,7 @@ impl App {
         self.roster_dom.clear();
         self.inline_chat_open = false;
         self.spectator_speed = 1;
+        self.accumulator = 0.0;
         self.input.clear();
         self.room.map_votes.clear_all();
         if let Some(body) = self.doc.body() {
@@ -596,7 +610,9 @@ impl App {
             clock_str = escape_html(&clock_str),
         ));
 
-        let body = self.doc.get_element_by_id("xp-body").unwrap();
+        let Some(body) = self.doc.get_element_by_id("xp-body") else {
+            return;
+        };
         match self.view {
             View::Title => self.render_title_screen(&body),
             View::Lobby => self.render_lobby_screen(&body),

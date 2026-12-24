@@ -5,10 +5,15 @@ pub fn draw_canvas_fit(target: &HtmlCanvasElement, src: &HtmlCanvasElement) {
     let Ok(Some(ctx_obj)) = target.get_context("2d") else {
         return;
     };
-    let ctx: CanvasRenderingContext2d = ctx_obj.dyn_into().unwrap();
-    ctx.set_image_smoothing_enabled(false);
+    let Ok(ctx) = ctx_obj.dyn_into::<CanvasRenderingContext2d>() else {
+        return;
+    };
     let tw = target.width() as f64;
     let th = target.height() as f64;
+    if tw <= 0.0 || th <= 0.0 || src.width() == 0 || src.height() == 0 {
+        return;
+    }
+    ctx.set_image_smoothing_enabled(false);
     ctx.clear_rect(0.0, 0.0, tw, th);
     let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(src, 0.0, 0.0, tw, th);
 }
@@ -17,12 +22,17 @@ pub fn draw_canvas_centered(target: &HtmlCanvasElement, src: &HtmlCanvasElement)
     let Ok(Some(ctx_obj)) = target.get_context("2d") else {
         return;
     };
-    let ctx: CanvasRenderingContext2d = ctx_obj.dyn_into().unwrap();
-    ctx.set_image_smoothing_enabled(false);
+    let Ok(ctx) = ctx_obj.dyn_into::<CanvasRenderingContext2d>() else {
+        return;
+    };
     let tw = target.width() as f64;
     let th = target.height() as f64;
     let sw = src.width() as f64;
     let sh = src.height() as f64;
+    if tw <= 0.0 || th <= 0.0 || sw <= 0.0 || sh <= 0.0 {
+        return;
+    }
+    ctx.set_image_smoothing_enabled(false);
     let raw_scale = (tw / sw).min(th / sh);
     let scale = if raw_scale >= 1.0 {
         raw_scale.floor()

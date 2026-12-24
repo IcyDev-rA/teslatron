@@ -45,8 +45,21 @@ impl App {
         listen(root, "change", app, |st, ev: Event| st.handle_change(&ev));
         listen(root, "submit", app, |st, ev: Event| st.handle_submit(&ev));
         listen(window, "keydown", app, |st, ev: KeyboardEvent| st.handle_key_down(&ev));
-        listen(window, "keyup", app, |st, ev: KeyboardEvent| st.input.on_key_up(&ev.code()));
-        listen(window, "blur", app, |st, _ev: Event| st.input.clear());
+        listen(window, "keyup", app, |st, ev: KeyboardEvent| {
+            let code = ev.code();
+            st.held_hotkeys.remove(&code);
+            st.input.on_key_up(&code);
+        });
+        listen(window, "blur", app, |st, _ev: Event| {
+            st.held_hotkeys.clear();
+            st.input.clear();
+        });
+        listen(doc, "visibilitychange", app, |st, _ev: Event| {
+            if st.doc.hidden() {
+                st.held_hotkeys.clear();
+                st.input.clear();
+            }
+        });
         // [CUSTOM FEATURE] Immediate refresh when any USB/Bluetooth controller connects or disconnects
         for event_name in ["gamepadconnected", "gamepaddisconnected"] {
             listen(window, event_name, app, |st, _ev: Event| {
@@ -81,11 +94,15 @@ impl App {
 
     fn handle_key_down(&mut self, ev: &KeyboardEvent) {
         let code = ev.code();
+        let is_repeat = ev.repeat() || !self.held_hotkeys.insert(code.clone());
 
         // [CUSTOM FEATURE] Live hotkey rebind capture on the Settings screen
         if self.view == View::Settings {
             if let Some(target) = self.rebind_target.clone() {
                 ev.prevent_default();
+                if is_repeat {
+                    return;
+                }
                 if code == "Escape" {
                     self.rebind_target = None;
                     self.sound.play_ui_click();
@@ -105,7 +122,9 @@ impl App {
         if self.view == View::InGame && self.inline_chat_open {
             if code == "Escape" {
                 ev.prevent_default();
-                self.close_inline_chat();
+                if !is_repeat {
+                    self.close_inline_chat();
+                }
             }
             return;
         }
@@ -116,13 +135,17 @@ impl App {
 
         if code == self.profile.controls.mute && !ev.ctrl_key() && !ev.meta_key() && !ev.alt_key() {
             ev.prevent_default();
-            self.toggle_sfx();
+            if !is_repeat {
+                self.toggle_sfx();
+            }
             return;
         }
 
         if self.view == View::InGame && (code == self.profile.controls.pause || code == "Escape") {
             ev.prevent_default();
-            self.toggle_pause();
+            if !is_repeat {
+                self.toggle_pause();
+            }
             return;
         }
 
@@ -130,7 +153,9 @@ impl App {
             let is_paused = self.active_match.as_ref().map(|g| g.paused).unwrap_or(false);
             if !is_paused {
                 ev.prevent_default();
-                self.open_inline_chat();
+                if !is_repeat {
+                    self.open_inline_chat();
+                }
             }
             return;
         }
@@ -142,7 +167,9 @@ impl App {
                     if let Some(ref mut g) = self.active_match {
                         if !g.paused && g.custom_rules.arcade_polish {
                             ev.prevent_default();
-                            g.say_as_primary(taunt);
+                            if !is_repeat {
+                                g.say_as_primary(taunt);
+                            }
                         }
                     }
                     return;
@@ -166,6 +193,7 @@ impl App {
         }
         g.paused = !g.paused;
         let now_paused = g.paused;
+        self.accumulator = 0.0;
         self.input.clear();
         self.sound.play_pause(now_paused);
         if let Some(el) = self.doc.get_element_by_id("ingame-pause-actions") {

@@ -210,12 +210,18 @@ pub fn step_sliding_bombs(
         };
 
         let (dx, dy) = slide.dir.delta();
-        let step = BOMB_KICK_SPEED * dt;
+        let step = (BOMB_KICK_SPEED * dt).clamp(0.0, 0.49);
+        let cur_tile_x = slide.fx.round() as i32;
+        let cur_tile_y = slide.fy.round() as i32;
+
+        if !Grid::in_bounds(cur_tile_x, cur_tile_y) || grid.is_solid(cur_tile_x, cur_tile_y) {
+            bombs[i].custom_slide = None;
+            continue;
+        }
+
         let next_fx = slide.fx + (dx as f64) * step;
         let next_fy = slide.fy + (dy as f64) * step;
 
-        let cur_tile_x = slide.fx.round() as i32;
-        let cur_tile_y = slide.fy.round() as i32;
         let lead_x = if dx > 0 {
             (next_fx + 0.45).floor() as i32
         } else if dx < 0 {
@@ -241,9 +247,17 @@ pub fn step_sliding_bombs(
         } else {
             slide.fx = next_fx;
             slide.fy = next_fy;
-            bombs[i].x = slide.fx.round() as i32;
-            bombs[i].y = slide.fy.round() as i32;
-            bombs[i].custom_slide = Some(slide);
+            let rounded_x = slide.fx.round() as i32;
+            let rounded_y = slide.fy.round() as i32;
+            if Grid::in_bounds(rounded_x, rounded_y) {
+                bombs[i].x = rounded_x;
+                bombs[i].y = rounded_y;
+                bombs[i].custom_slide = Some(slide);
+            } else {
+                bombs[i].x = cur_tile_x;
+                bombs[i].y = cur_tile_y;
+                bombs[i].custom_slide = None;
+            }
         }
 
         // If a kicked bomb enters an active explosion tile, trigger immediate chain detonation
@@ -254,7 +268,7 @@ pub fn step_sliding_bombs(
             .any(|ex| ex.tiles.iter().any(|&(tx, ty)| tx == bx && ty == by));
         if hit_fire {
             bombs[i].custom_slide = None;
-            bombs[i].trigger_chain();
+            let _ = bombs[i].trigger_chain();
         }
     }
 }
