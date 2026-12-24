@@ -162,7 +162,7 @@ impl App {
                 </tr>
                 <tr>
                   <td><strong>2026</strong></td>
-                  <td>Community revival era: fan hobby recreations — including the Swedish public beta at <code>teslatron.se</code> and this <strong>100% pure Rust + WebAssembly</strong> non-profit restoration — brought Teslatron back to modern browsers with zero Java plugin required.</td>
+                  <td>Community revival era: fan hobby recreations — including the Swedish public beta at <code>teslatron.se</code> and this non-profit browser restoration — brought Teslatron back to modern browsers with zero Java plugin required.</td>
                 </tr>
               </tbody>
             </table>
@@ -211,7 +211,7 @@ impl App {
             To keep nostalgic authenticity crystal-clear, every feature in this game belongs to either the
             <span class="era-tag classic">CLASSIC</span> <strong>Original 2002 Ninja Games Core</strong> or the
             <span class="era-tag modern">MODERN</span> <span class="custom-tag">CUSTOM</span> <strong>Restoration Extensions</strong>
-            (isolated in <code>src/custom.rs</code> and explicitly marked <code>[CUSTOM FEATURE]</code> in the Rust backend).
+            (clearly separated and marked <code>[CUSTOM FEATURE]</code> in the codebase).
           </p>
 
           <table class="wiki-table">
@@ -250,8 +250,8 @@ impl App {
               </tr>
               <tr>
                 <td><strong>Visuals, UI &amp; Audio</strong></td>
-                <td>Lossless RLE original sprites (<code>graphics.rle</code>, <code>faces.rle</code>), <code>33&times;33&times;33</code> (35,937) face slicer, RGB suit painting, exact <code>#6a877e</code> sage Java Applet arena, and 1:1 <strong>Windows XP Luna Blue</strong> window chrome.</td>
-                <td>Reimagined Title Screen with live <strong>Hall of Fame Ladder</strong> &amp; attract demo, Match Lobby, Character Lab, <strong>Settings &amp; Controls</strong>, responsive scaling, bottom <strong>Windows XP Taskbar</strong>, pure-Rust Web Audio synth SFX, and this <strong>Internal Wiki</strong>.</td>
+                <td>Lossless original sprites, <code>33&times;33&times;33</code> (35,937) face slicer, RGB suit painting, exact <code>#6a877e</code> sage Java Applet arena, and 1:1 <strong>Windows XP Luna Blue</strong> window chrome.</td>
+                <td>Reimagined Title Screen with live <strong>Hall of Fame Ladder</strong> &amp; attract demo, Match Lobby, Character Lab, <strong>Settings &amp; Controls</strong>, responsive scaling, bottom <strong>Windows XP Taskbar</strong>, synthesized retro Web Audio SFX, and this <strong>Internal Wiki</strong>.</td>
               </tr>
             </tbody>
           </table>
@@ -341,9 +341,8 @@ impl App {
               </p>
               <p>
                 <strong>Modern Revivals:</strong> Inspired by community revival efforts like the Swedish beta at
-                <code>teslatron.se</code> (Dec 2026) and built here as an open-source, non-profit <strong>100% Rust +
-                WebAssembly</strong> restoration (<code>IcyDev-rA/teslatron</code>) so anyone can play and study the
-                classic game directly in any modern browser.
+                <code>teslatron.se</code> (Dec 2026) and built here as an open-source, non-profit restoration
+                (<code>IcyDev-rA/teslatron</code>) so anyone can play and enjoy the classic game directly in any modern browser.
               </p>
             </div>
           </div>
@@ -406,8 +405,8 @@ impl App {
 
           <div class="wiki-callout">
             <strong>Audio Note:</strong> Original Ninja Games <code>.au/.wav</code> recordings were lost when the
-            old Java servers shut down. This restoration synthesizes 13 crisp retro sound effects natively in Rust
-            through the Web Audio API (bomb plant, range-scaled electric blasts, distinct power-up chimes, countdown,
+            old Java servers shut down. This restoration synthesizes 13 crisp retro sound effects natively through
+            the Web Audio API (bomb plant, range-scaled electric blasts, distinct power-up chimes, countdown,
             Sudden Death klaxon, damage, elimination, speech pop, and victory fanfare).
           </div>
         </div>
@@ -499,9 +498,9 @@ impl App {
             glitch started from everyone else&rsquo;s point of view.
           </p>
           <div class="wiki-callout">
-            <strong>Preserved in Rust:</strong> This restoration faithfully preserves the classic half-tile block walk
-            behavior in <code>src/game.rs</code> (with a subtle ghost phantom indicator so you can watch how remote
-            players/bots see your desynced walk, snapping back cleanly the moment you stop walking or take damage!).
+            <strong>Preserved Faithfully:</strong> This restoration preserves the classic half-tile block walk
+            behavior (with a subtle ghost phantom indicator so you can watch how remote players/bots see your desynced
+            walk, snapping back cleanly the moment you stop walking or take damage!).
           </div>
 
           <h3>Classic Community Memories &amp; Lore</h3>
@@ -535,11 +534,10 @@ impl App {
     fn wiki_restoration_html() -> String {
         r##"
         <div class="wiki-prose">
-          <h3>About This Rust + WebAssembly Restoration</h3>
+          <h3>About This Restoration</h3>
           <p>
-            This project (<code>IcyDev-rA/teslatron</code>) rebuilds Teslatron from the ground up in
-            <strong>100% pure Rust compiled to WebAssembly</strong> (<code>wasm32-unknown-unknown</code>), with zero
-            JavaScript gameplay logic and zero external runtime frameworks.
+            This non-profit preservation project (<code>IcyDev-rA/teslatron</code>) rebuilds Teslatron from the ground
+            up so the classic Ninja Games arena bomber runs smoothly in any modern browser with zero plugins required.
           </p>
 
           <table class="wiki-table">
@@ -549,11 +547,11 @@ impl App {
             <tbody>
               <tr>
                 <td><strong>Classic Core</strong></td>
-                <td>Exact 13&times;11 grid, 4 original 2002 maps, authentic lossless RLE sprite sheets, 35,937 face combos, RGB suit painting, 3-heart survival, 4 power-ups, <code>ENTER</code> speech bubbles, half-tile block glitch, 20:00 Classic timer, and 1:1 Windows XP Luna Blue Java Applet window chrome.</td>
+                <td>Exact 13&times;11 grid, 4 original 2002 maps, authentic pixel sprite sheets, 35,937 face combos, RGB suit painting, 3-heart survival, 4 power-ups, <code>ENTER</code> speech bubbles, half-tile block glitch, 20:00 Classic timer, and 1:1 Windows XP Luna Blue Java Applet window chrome.</td>
               </tr>
               <tr>
-                <td><strong>Custom Backend<br/><span class="custom-tag">CUSTOM</span></strong></td>
-                <td>Clearly isolated in <code>src/custom.rs</code> and tagged <code>[CUSTOM FEATURE]</code> in code: optional Lobby mutators (<strong>Bomb Kick</strong>, <strong>2&times; Hyper Loot</strong>, <strong>Mega Start</strong>, <strong>Arcade Callouts / Bot Banter / Quick Taunts 1&ndash;4 / Post-Match Awards</strong>), 4 Modern arenas, 4-level tactical BFS Bot AI (<em>Easy</em> to <em>Master</em>), Lobby map voting, universal browser <strong>Gamepad API</strong> support, customizable hotkeys in <strong>Settings</strong>, and this internal Wiki.</td>
+                <td><strong>Custom Additions<br/><span class="custom-tag">CUSTOM</span></strong></td>
+                <td>Clearly separated and tagged <code>[CUSTOM FEATURE]</code>: optional Lobby mutators (<strong>Bomb Kick</strong>, <strong>2&times; Hyper Loot</strong>, <strong>Mega Start</strong>, <strong>Arcade Callouts / Bot Banter / Quick Taunts 1&ndash;4 / Post-Match Awards</strong>), 4 Modern arenas, 4-level tactical BFS Bot AI (<em>Easy</em> to <em>Master</em>), Lobby map voting, universal browser <strong>Gamepad API</strong> support, customizable hotkeys in <strong>Settings</strong>, and this internal Wiki.</td>
               </tr>
               <tr>
                 <td><strong>Pure 2002 Mode</strong></td>
@@ -563,8 +561,8 @@ impl App {
           </table>
 
           <div class="wiki-callout">
-            <strong>Non-Profit Preservation Notice:</strong> Original Rust, HTML, and CSS source code is open-source
-            under the MIT License. Original Teslatron sprites and logos remain the property of their original creators
+            <strong>Non-Profit Preservation Notice:</strong> Original project source code is open-source under the MIT
+            License. Original Teslatron sprites and logos remain the property of their original creators
             (<strong>Ninja Games</strong> — Maciek Drejak &amp; Jesper &ldquo;Duffe&rdquo; Skoog). This project is
             strictly non-profit and built for nostalgia and web-gaming history preservation.
           </div>

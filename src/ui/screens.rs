@@ -1183,7 +1183,7 @@ impl App {
                     <div class="applet-panel-head"><span>Ninja Games History (1999)</span></div>
                     <div class="applet-panel-body" style="font-size:11.5px; line-height:1.45; color:#2b2923;">
                       Created in Gothenburg, Sweden by <strong>Maciek Drejak</strong> &amp; <strong>Jesper “Duffe” Skoog</strong>
-                      for Aftonbladet, Blip.se, and GlobalFun — rebuilt here in <strong>100% pure Rust + WebAssembly</strong>.
+                      for Aftonbladet, Blip.se, and GlobalFun — faithfully restored for modern browsers.
                     </div>
                   </div>
                 </div>
