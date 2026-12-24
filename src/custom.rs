@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 
 use crate::config::{
-    Direction, Tile, MAX_BOMBS, MAX_RANGE, MAX_SPEED_LVL, POWERUP_DROP_CHANCE,
+    Direction, MAX_BOMBS, MAX_RANGE, MAX_SPEED_LVL, POWERUP_DROP_CHANCE,
 };
 use crate::entities::{Bomb, Explosion, Player};
 use crate::maps::Grid;
@@ -480,12 +480,6 @@ pub enum BotBanterKind {
     ScoredKo,
     TookDamage,
     Victory,
-}
-
-/// [CUSTOM FEATURE] Helper check for whether a map tile is a floor tile.
-#[allow(dead_code)]
-pub fn is_open_floor(grid: &Grid, x: i32, y: i32) -> bool {
-    Grid::in_bounds(x, y) && grid.get(x, y) == Tile::Floor
 }
 
 #[cfg(test)]

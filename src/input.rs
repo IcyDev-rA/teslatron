@@ -153,29 +153,6 @@ impl ControlBindings {
         self.taunts.iter().position(|k| k == code)
     }
 
-    pub fn get_key_binding(&self, slot: &str) -> Option<&str> {
-        match slot {
-            "p1_up" => Some(&self.p1.up),
-            "p1_down" => Some(&self.p1.down),
-            "p1_left" => Some(&self.p1.left),
-            "p1_right" => Some(&self.p1.right),
-            "p1_bomb" => Some(&self.p1.bomb),
-            "p2_up" => Some(&self.p2.up),
-            "p2_down" => Some(&self.p2.down),
-            "p2_left" => Some(&self.p2.left),
-            "p2_right" => Some(&self.p2.right),
-            "p2_bomb" => Some(&self.p2.bomb),
-            "chat" => Some(&self.chat),
-            "pause" => Some(&self.pause),
-            "mute" => Some(&self.mute),
-            "taunt_0" => Some(&self.taunts[0]),
-            "taunt_1" => Some(&self.taunts[1]),
-            "taunt_2" => Some(&self.taunts[2]),
-            "taunt_3" => Some(&self.taunts[3]),
-            _ => None,
-        }
-    }
-
     pub fn set_key_binding(&mut self, slot: &str, code: String) -> bool {
         match slot {
             "p1_up" => self.p1.up = code,

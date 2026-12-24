@@ -6,8 +6,7 @@ pub const GRID_H: usize = 11;
 /// Native retro pixel-art tile size from original graphics sheet (33x33)
 pub const SPRITE_PX: u32 = 33;
 
-/// Rendered tile size on the main arena canvas (66px = exact 2x integer scale of 33px -> 858x726)
-pub const TILE_SIZE: f64 = 66.0;
+/// Rendered arena canvas dimensions (66px per tile = exact 2x integer scale of 33px -> 858x726)
 pub const GAME_WIDTH: u32 = (GRID_W as u32) * 66;
 pub const GAME_HEIGHT: u32 = (GRID_H as u32) * 66;
 

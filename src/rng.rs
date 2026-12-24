@@ -54,13 +54,3 @@ impl Rng {
         }
     }
 }
-
-pub fn hash2d(x: i32, y: i32, seed: i32) -> f64 {
-    let mut n = x
-        .wrapping_mul(374_761_393)
-        .wrapping_add(y.wrapping_mul(668_265_263))
-        .wrapping_add(seed.wrapping_mul(1_442_695_041));
-    n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
-    let u = (n ^ (n >> 16)) as u32;
-    (u as f64) / 4294967295.0
-}
