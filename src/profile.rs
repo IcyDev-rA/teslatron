@@ -113,24 +113,22 @@ impl UserProfile {
     pub fn record_match(&mut self, won: bool, eliminations: u32, diff: Difficulty) -> i32 {
         self.stats.matches += 1;
         self.stats.eliminations += eliminations;
-        let delta = if won {
+        if won {
             self.stats.wins += 1;
             self.stats.win_streak += 1;
             if self.stats.win_streak > self.stats.best_streak {
                 self.stats.best_streak = self.stats.win_streak;
             }
-            let base = match diff {
-                Difficulty::Easy => 35,
-                Difficulty::Normal => 55,
-                Difficulty::Hard => 80,
-                Difficulty::Master => 115,
-            };
-            let streak_bonus = ((self.stats.win_streak.saturating_sub(1)) as i32 * 8).min(40);
-            base + (eliminations as i32) * 10 + streak_bonus
         } else {
             self.stats.win_streak = 0;
-            -18 + (eliminations as i32) * 8
-        };
+        }
+        let delta = crate::config::compute_rating_delta(
+            self.stats.rating,
+            won,
+            eliminations,
+            self.stats.win_streak,
+            diff,
+        );
         self.stats.rating = (self.stats.rating + delta).max(600);
         self.save();
         delta

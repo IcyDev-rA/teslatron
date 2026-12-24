@@ -40,9 +40,9 @@ impl BotProfile {
     fn for_difficulty(diff: Difficulty) -> Self {
         match diff {
             Difficulty::Easy => Self {
-                wait_interval: 0.42,
-                plant_chance: 0.62,
-                powerup_max_dist: 4,
+                wait_interval: 0.36,
+                plant_chance: 0.65,
+                powerup_max_dist: 5,
                 hunt_max_dist: 8,
                 use_chain_sim: false,
                 score_tiles: false,
@@ -50,12 +50,12 @@ impl BotProfile {
                 chain_snipe: false,
                 prefer_high_mobility: false,
                 sd_lookahead: 0,
-                enemy_weight: 0.6,
+                enemy_weight: 0.65,
                 multi_block_bonus: 0.0,
             },
             Difficulty::Normal => Self {
-                wait_interval: 0.20,
-                plant_chance: 0.90,
+                wait_interval: 0.16,
+                plant_chance: 0.88,
                 powerup_max_dist: 9,
                 hunt_max_dist: 12,
                 use_chain_sim: true,
@@ -64,22 +64,22 @@ impl BotProfile {
                 chain_snipe: false,
                 prefer_high_mobility: false,
                 sd_lookahead: 4,
-                enemy_weight: 1.0,
+                enemy_weight: 1.05,
                 multi_block_bonus: 10.0,
             },
             Difficulty::Hard => Self {
-                wait_interval: 0.07,
-                plant_chance: 1.0,
+                wait_interval: 0.08,
+                plant_chance: 0.96,
                 powerup_max_dist: 14,
                 hunt_max_dist: 15,
                 use_chain_sim: true,
                 score_tiles: true,
                 hunt_traps: true,
                 chain_snipe: false,
-                prefer_high_mobility: true,
-                sd_lookahead: 10,
-                enemy_weight: 1.45,
-                multi_block_bonus: 18.0,
+                prefer_high_mobility: false,
+                sd_lookahead: 8,
+                enemy_weight: 1.35,
+                multi_block_bonus: 16.0,
             },
             Difficulty::Master => Self {
                 wait_interval: 0.02,
@@ -92,7 +92,7 @@ impl BotProfile {
                 chain_snipe: true,
                 prefer_high_mobility: true,
                 sd_lookahead: 16,
-                enemy_weight: 1.9,
+                enemy_weight: 1.65,
                 multi_block_bonus: 22.0,
             },
         }
@@ -425,29 +425,26 @@ impl<'a> BotPlanner<'a> {
         }
     }
 
-    /// Deterministic direction priority: straight first, perpendiculars next, 180-degree reversal last.
-    fn ordered_dirs(last_dir: Option<Direction>, bot_id: u32) -> [Direction; 4] {
-        if let Some(d) = last_dir {
-            let (p1, p2) = if d.is_vertical() {
-                if bot_id.is_multiple_of(2) {
-                    (Direction::Left, Direction::Right)
-                } else {
-                    (Direction::Right, Direction::Left)
-                }
-            } else if bot_id.is_multiple_of(2) {
-                (Direction::Up, Direction::Down)
-            } else {
-                (Direction::Down, Direction::Up)
-            };
-            [d, p1, p2, d.opposite()]
+    /// Symmetric direction priority: straight first, then perpendicular toward arena center (6, 5)
+    /// so all 4 corner spawns explore inward without directional bias, and 180-degree reversal last.
+    fn ordered_dirs(last_dir: Option<Direction>, sx: i32, sy: i32) -> [Direction; 4] {
+        let inward_h = if sx <= 6 {
+            (Direction::Right, Direction::Left)
         } else {
-            let shift = (bot_id as usize) % 4;
-            [
-                Direction::ALL[shift],
-                Direction::ALL[(shift + 1) % 4],
-                Direction::ALL[(shift + 2) % 4],
-                Direction::ALL[(shift + 3) % 4],
-            ]
+            (Direction::Left, Direction::Right)
+        };
+        let inward_v = if sy <= 5 {
+            (Direction::Down, Direction::Up)
+        } else {
+            (Direction::Up, Direction::Down)
+        };
+        if let Some(d) = last_dir {
+            let (p1, p2) = if d.is_vertical() { inward_h } else { inward_v };
+            [d, p1, p2, d.opposite()]
+        } else if (sx - 6).abs() >= (sy - 5).abs() {
+            [inward_h.0, inward_v.0, inward_v.1, inward_h.1]
+        } else {
+            [inward_v.0, inward_h.0, inward_h.1, inward_v.1]
         }
     }
 
@@ -482,7 +479,7 @@ impl<'a> BotPlanner<'a> {
             }
             let mut best_dir = None;
             let mut best_time = danger_here + 0.05;
-            for d in Self::ordered_dirs(ai.last_dir, bot.id) {
+            for d in Self::ordered_dirs(ai.last_dir, sx, sy) {
                 let (dx, dy) = d.delta();
                 let nx = sx + dx;
                 let ny = sy + dy;
@@ -720,7 +717,7 @@ impl<'a> BotPlanner<'a> {
         visited[sy as usize][sx as usize] = true;
         let mut queue: VecDeque<(i32, i32, Option<Direction>, usize)> = VecDeque::new();
         queue.push_back((sx, sy, None, 0));
-        let dirs = Self::ordered_dirs(last_dir, bot.id);
+        let dirs = Self::ordered_dirs(last_dir, sx, sy);
 
         let mut best: Option<(f64, Direction, (i32, i32))> = None;
 
@@ -793,7 +790,7 @@ impl<'a> BotPlanner<'a> {
         visited[sy as usize][sx as usize] = true;
         let mut queue: VecDeque<(i32, i32, Option<Direction>, usize)> = VecDeque::new();
         queue.push_back((sx, sy, None, 0));
-        let dirs = Self::ordered_dirs(last_dir, bot.id);
+        let dirs = Self::ordered_dirs(last_dir, sx, sy);
 
         let mut best: Option<(f64, Direction, (i32, i32))> = None;
 
@@ -920,8 +917,8 @@ impl<'a> BotPlanner<'a> {
         if profile.hunt_traps || profile.chain_snipe {
             let (hyp_danger, eff_fuse) = self.simulate_bomb_danger(x, y, bot.bomb_range);
 
-            // Chain-detonation ambush snipe (Master): bomb chains off a short-fuse bomb to hit an enemy!
-            if profile.chain_snipe && (chains_existing_bomb || eff_fuse < 1.35) {
+            // Chain-detonation ambush snipe (Master): only snipe when fuse leaves safe self-escape time
+            if profile.chain_snipe && eff_fuse >= 0.70 && (chains_existing_bomb || eff_fuse < 1.35) {
                 for p in self.players {
                     if !p.alive || p.id == bot.id {
                         continue;
@@ -1128,7 +1125,7 @@ impl<'a> BotPlanner<'a> {
         let mut queue: VecDeque<(i32, i32, Option<Direction>, usize)> = VecDeque::new();
         queue.push_back((sx, sy, None, 0));
         let speed = bot.speed();
-        let dirs = Self::ordered_dirs(last_dir, bot.id);
+        let dirs = Self::ordered_dirs(last_dir, sx, sy);
 
         let mut best: Option<(f64, Direction, (i32, i32))> = None;
 
@@ -1196,7 +1193,7 @@ impl<'a> BotPlanner<'a> {
         visited[by as usize][bx as usize] = true;
 
         let mut queue: VecDeque<(i32, i32, Direction, usize)> = VecDeque::new();
-        let dirs = Self::ordered_dirs(last_dir, bot.id);
+        let dirs = Self::ordered_dirs(last_dir, bx, by);
 
         for d in dirs {
             let (dx, dy) = d.delta();
@@ -1271,7 +1268,7 @@ impl<'a> BotPlanner<'a> {
         let mut queue: VecDeque<(i32, i32, Option<Direction>, usize)> = VecDeque::new();
         queue.push_back((sx, sy, None, 0));
         let speed = bot.speed();
-        let dirs = Self::ordered_dirs(last_dir, bot.id);
+        let dirs = Self::ordered_dirs(last_dir, sx, sy);
 
         while let Some((cx, cy, first_dir, dist)) = queue.pop_front() {
             if dist > 0 && goal(cx, cy, dist) {

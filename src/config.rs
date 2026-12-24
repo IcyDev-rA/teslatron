@@ -20,8 +20,8 @@ pub const NAMEPLATE_SECONDS: f64 = 2.8;
 pub const BOMB_FUSE: f64 = 2.5;
 pub const CHAIN_DELAY: f64 = 0.065;
 pub const EXPLOSION_DURATION: f64 = 0.52;
-pub const INVULNERABILITY_DURATION: f64 = 2.0;
-pub const HURT_ZAP_DURATION: f64 = 0.78;
+pub const INVULNERABILITY_DURATION: f64 = 1.75;
+pub const HURT_ZAP_DURATION: f64 = 0.60;
 pub const DEATH_ANIM_DURATION: f64 = 0.80;
 pub const BLOCK_POP_DURATION: f64 = 0.38;
 
@@ -510,6 +510,40 @@ pub fn get_rank_tier(rating: i32) -> &'static RankTier {
 
 pub fn next_rank_tier(rating: i32) -> Option<&'static RankTier> {
     RANK_TIERS.iter().find(|t| t.min_rating > rating)
+}
+
+/// Computes balanced Arena Rating gain/loss for a completed match.
+/// Scales cleanly by bot tier with diminishing returns when far above the tier's target rating,
+/// and caps losses at `-2` so losing never awards positive rating.
+pub fn compute_rating_delta(
+    current_rating: i32,
+    won: bool,
+    eliminations: u32,
+    win_streak_after: u32,
+    diff: Difficulty,
+) -> i32 {
+    let ko_count = eliminations.min(4) as i32;
+    if won {
+        let (base, soft_cap) = match diff {
+            Difficulty::Easy => (22, 1180),
+            Difficulty::Normal => (38, 1550),
+            Difficulty::Hard => (58, 1950),
+            Difficulty::Master => (82, 2600),
+        };
+        let over = (current_rating - soft_cap).max(0);
+        let scaled_base = (base - over / 25).max(6);
+        let streak_bonus = ((win_streak_after.saturating_sub(1)) as i32 * 5).min(20);
+        let ko_bonus = ko_count * 6;
+        scaled_base + ko_bonus + streak_bonus
+    } else {
+        let base_loss = match diff {
+            Difficulty::Easy => -26,
+            Difficulty::Normal => -20,
+            Difficulty::Hard => -14,
+            Difficulty::Master => -10,
+        };
+        (base_loss + ko_count * 4).min(-2)
+    }
 }
 
 pub struct LegendEntry {

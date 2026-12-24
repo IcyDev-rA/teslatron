@@ -254,10 +254,10 @@ impl MapId {
                 (6, 2, PowerUpType::Heart),
                 (6, 8, PowerUpType::Heart),
             ],
-            // [CUSTOM FEATURE] Modern map guaranteed power-up placements
+            // [CUSTOM FEATURE] Modern map guaranteed power-up placements (symmetric across spawns)
             MapId::Citadel => vec![
                 (4, 5, PowerUpType::Lightning),
-                (8, 5, PowerUpType::Bomb),
+                (8, 5, PowerUpType::Lightning),
             ],
             MapId::SpiralMaze => vec![
                 (6, 2, PowerUpType::Boot),
@@ -265,9 +265,9 @@ impl MapId {
             ],
             MapId::VoltVault => vec![
                 (3, 5, PowerUpType::Bomb),
-                (9, 5, PowerUpType::Lightning),
-                (6, 1, PowerUpType::Boot),
-                (6, 9, PowerUpType::Heart),
+                (9, 5, PowerUpType::Bomb),
+                (6, 1, PowerUpType::Lightning),
+                (6, 9, PowerUpType::Lightning),
             ],
             _ => Vec::new(),
         }

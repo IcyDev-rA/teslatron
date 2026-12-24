@@ -130,8 +130,8 @@ impl SuddenDeathController {
                 .iter()
                 .filter(|&&(cx, cy)| grid.get(cx, cy) != Tile::Wall)
                 .count();
-            let target_closing_secs = (time_remaining - 6.0).clamp(12.0, 24.0);
-            self.block_interval = (target_closing_secs / (closable.max(1) as f64)).clamp(0.14, 0.28);
+            let target_closing_secs = (time_remaining - 7.5).clamp(12.0, 22.5);
+            self.block_interval = (target_closing_secs / (closable.max(1) as f64)).clamp(0.14, 0.26);
             true
         } else {
             false
@@ -1171,8 +1171,8 @@ impl Game {
                 if !self.players[i].alive {
                     continue;
                 }
-                if (self.players[i].x - tx as f64).abs() < 0.58
-                    && (self.players[i].y - ty as f64).abs() < 0.58
+                if (self.players[i].x - tx as f64).abs() < 0.46
+                    && (self.players[i].y - ty as f64).abs() < 0.46
                 {
                     self.apply_damage(i, Some(owner_id));
                 }
@@ -1283,10 +1283,18 @@ impl Game {
             let px = self.powerups[i].x as f64;
             let py = self.powerups[i].y as f64;
             let kind = self.powerups[i].kind;
+            // Award contested power-ups to the closest player rather than lowest seat index
             let picked_by = self
                 .players
                 .iter()
-                .position(|p| p.alive && (p.x - px).abs() < 0.55 && (p.y - py).abs() < 0.55);
+                .enumerate()
+                .filter(|(_, p)| p.alive && (p.x - px).abs() < 0.48 && (p.y - py).abs() < 0.48)
+                .min_by(|(_, a), (_, b)| {
+                    let da = (a.x - px).hypot(a.y - py);
+                    let db = (b.x - px).hypot(b.y - py);
+                    da.total_cmp(&db)
+                })
+                .map(|(idx, _)| idx);
 
             if let Some(pi) = picked_by {
                 self.players[pi].collect_powerup(kind);
@@ -1412,11 +1420,11 @@ impl Game {
 
 fn pick_weighted_powerup(rng: &mut Rng) -> PowerUpType {
     let roll = rng.next_f64() * 100.0;
-    if roll < 32.0 {
+    if roll < 34.0 {
         PowerUpType::Bomb
-    } else if roll < 66.0 {
+    } else if roll < 69.0 {
         PowerUpType::Lightning
-    } else if roll < 90.0 {
+    } else if roll < 94.0 {
         PowerUpType::Boot
     } else {
         PowerUpType::Heart
@@ -1629,8 +1637,8 @@ mod tests {
         };
         let idle = PlayerInputState::default();
 
-        // While zapped (first ~0.70s < HURT_ZAP_DURATION), player must remain completely frozen
-        for _ in 0..40 {
+        // While zapped (first 0.50s < HURT_ZAP_DURATION), player must remain completely frozen
+        for _ in 0..30 {
             game.step(1.0 / 60.0, walk_and_bomb, idle);
             assert!(game.players[0].is_zapped());
             assert!(
@@ -2225,5 +2233,80 @@ mod tests {
         assert_eq!(bombs[0].x, 3);
         assert_eq!(bombs[0].y, 0);
         assert!(bombs[0].custom_slide.is_none());
+    }
+
+    #[test]
+    fn contested_powerup_goes_to_closest_player_not_seat_zero() {
+        let mut seats = demo_seats();
+        seats.truncate(2);
+        seats[0].is_bot = false;
+        seats[0].local_player_index = Some(0);
+        seats[1].is_bot = false;
+        seats[1].local_player_index = Some(1);
+
+        let mut game = Game::new(MapId::Standard, &seats, false, false, Some(55));
+        game.phase = GamePhase::Playing;
+        game.powerups.clear();
+        game.powerups.push(PowerUp::new(4, 0, PowerUpType::Bomb, None));
+        // Seat 0 is barely within pickup radius (0.42 away), Seat 1 is right on top of it (0.05 away)
+        game.players[0].x = 3.58;
+        game.players[0].y = 0.0;
+        game.players[1].x = 4.05;
+        game.players[1].y = 0.0;
+
+        let idle = PlayerInputState::default();
+        game.step(1.0 / 60.0, idle, idle);
+
+        assert!(game.powerups.is_empty());
+        assert_eq!(game.players[0].max_bombs, 1, "farther Seat 0 must not steal pickup");
+        assert_eq!(game.players[1].max_bombs, 2, "closer Seat 1 must win contested pickup");
+    }
+
+    #[test]
+    fn preset_powerups_are_mirror_symmetric_across_maps() {
+        for map in MapId::ALL {
+            let presets = map.preset_powerups();
+            for &(x, y, kind) in &presets {
+                let mirror_x = (GRID_W as i32 - 1) - x;
+                let mirror_y = (GRID_H as i32 - 1) - y;
+                let has_pair = presets.iter().any(|&(px, py, pk)| {
+                    pk == kind && ((px == mirror_x && py == y) || (px == x && py == mirror_y))
+                });
+                assert!(
+                    has_pair,
+                    "{map:?}: preset {kind:?} at ({x},{y}) must have a symmetric mirror twin"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rating_progression_scales_by_difficulty_and_never_rewards_losses() {
+        use crate::config::compute_rating_delta;
+
+        let d_easy = compute_rating_delta(1000, true, 1, 1, Difficulty::Easy);
+        let d_norm = compute_rating_delta(1000, true, 1, 1, Difficulty::Normal);
+        let d_hard = compute_rating_delta(1000, true, 1, 1, Difficulty::Hard);
+        let d_mast = compute_rating_delta(1000, true, 1, 1, Difficulty::Master);
+        assert!(
+            d_easy < d_norm && d_norm < d_hard && d_hard < d_mast,
+            "win deltas should strictly scale by tier: {d_easy}, {d_norm}, {d_hard}, {d_mast}"
+        );
+
+        // Farming Easy bots at high rating has strong diminishing returns
+        let d_farm = compute_rating_delta(2000, true, 0, 1, Difficulty::Easy);
+        assert!(
+            d_farm <= 10,
+            "farming Easy bots at 2000 rating should yield minimal points (got {d_farm})"
+        );
+
+        // Losing never grants positive rating even with 4 KOs
+        for diff in Difficulty::ALL {
+            let d_loss = compute_rating_delta(1200, false, 4, 0, diff);
+            assert!(
+                d_loss < 0,
+                "losing against {diff:?} must never increase rating (got {d_loss})"
+            );
+        }
     }
 }
