@@ -424,18 +424,11 @@ impl App {
             self.demo_canvas = None;
         }
 
-        let rank_tier = get_rank_tier(self.profile.stats.rating);
         let (win_title, doc_title, status_left, status_right) = match self.view {
             View::Title => (
                 "Teslatron — Ninja Games".to_string(),
                 "Teslatron | Title Screen",
-                format!(
-                    "{} ({} pts) · {}W / {} KOs",
-                    rank_tier.title,
-                    self.profile.stats.rating,
-                    self.profile.stats.wins,
-                    self.profile.stats.eliminations
-                ),
+                "Ready".to_string(),
                 String::new(),
             ),
             View::Lobby => (
@@ -447,35 +440,31 @@ impl App {
             View::Lab => (
                 "Teslatron — Character Lab".to_string(),
                 "Teslatron | Character Lab",
-                "33 × 33 × 33 Face Slicer + Live RGB Suit & Face Glass Paint".to_string(),
+                "Click Save Pilot to keep changes".to_string(),
                 String::new(),
             ),
             View::Manual => (
                 "Teslatron — How to Play".to_string(),
                 "Teslatron | How to Play",
-                "Arrows/WASD Move · Space Bomb · Enter Chat · P Pause".to_string(),
+                "Arcade Manual".to_string(),
                 String::new(),
             ),
             View::About => (
                 "Teslatron — Hall of Fame & Ranks".to_string(),
                 "Teslatron | Hall of Fame",
-                format!(
-                    "Arena Rating: {} pts · Rank: {}",
-                    self.profile.stats.rating, rank_tier.title
-                ),
+                "GlobalFun Era Tribute · 8 Rank Tiers".to_string(),
                 String::new(),
             ),
             View::Settings => (
                 "Teslatron — Settings & Controls".to_string(),
                 "Teslatron | Settings & Controls",
-                "Customize Keyboard Hotkeys & All Connected Gamepads · Saved Automatically"
-                    .to_string(),
+                "Changes save automatically".to_string(),
                 String::new(),
             ),
             View::Wiki => (
                 format!("Teslatron Wiki — {}", self.wiki_section.title()),
                 "Teslatron | Wiki & History",
-                "Ninja Games (Gothenburg, Sweden) · Historical Archive & Credits".to_string(),
+                "Historical Archive & Credits".to_string(),
                 String::new(),
             ),
             View::InGame => {

@@ -355,18 +355,18 @@ impl App {
                 let dark_bg = seat.suit.shaded_bg(0.58);
                 let base_role = if seat.is_host {
                     if has_p2 {
-                        "You · Host (Arrows + Space)"
+                        "Host (P1)"
                     } else {
-                        "You · Host (Arrows/WASD + Space)"
+                        "Host"
                     }
                 } else if seat.local_player_index == Some(1) {
-                    "Local Player 2 (WASD + Shift/E)"
+                    "Local Player 2"
                 } else {
                     match seat.difficulty {
-                        Difficulty::Easy => "CPU · Casual (slower, basic bombing)",
-                        Difficulty::Normal => "CPU · Balanced (farms & grabs power-ups)",
-                        Difficulty::Hard => "CPU · Tactical (traps, chains & SD dodge)",
-                        Difficulty::Master => "CPU · Master (cage traps & chain-snipes)",
+                        Difficulty::Easy => "Casual bot",
+                        Difficulty::Normal => "Balanced bot",
+                        Difficulty::Hard => "Tactical bot",
+                        Difficulty::Master => "Master bot",
                     }
                 };
                 let role_txt = match self.room.map_votes.vote_for_seat(seat.id) {
@@ -506,7 +506,7 @@ impl App {
             }
             btns
         } else {
-            r#"<span class="vote-bar-label">Click a map to vote (re-click to clear)</span>"#.to_string()
+            r#"<span class="vote-bar-label">Click a map to vote or clear</span>"#.to_string()
         };
 
         let bots_vote_btn = if has_bots {
@@ -522,14 +522,14 @@ impl App {
 
         let vote_head_sub = if total_votes == 0 {
             if self.room.is_pure_classic() {
-                "No votes = Random Classic map".to_string()
+                "No votes = Random Classic".to_string()
             } else {
-                "No votes = Random map (all 8)".to_string()
+                "No votes = Random".to_string()
             }
         } else if leaders.len() == 1 {
             leaders[0].description().to_string()
         } else {
-            "Tied votes break randomly".to_string()
+            "Ties break randomly".to_string()
         };
 
         let mut max_btns = String::new();
@@ -572,7 +572,7 @@ impl App {
                           </div>
                         </div>
                         <div class="lobby-settings-wide lobby-settings-divider">
-                          <span class="field-label">Bot AI Level (All Bots — or click individual Lv badge below)</span>
+                          <span class="field-label">Bot AI Level</span>
                           <div class="seg-btn-row">
                             <button type="button" class="seg-btn {d1}" data-action="lobby-set-diff" data-val="easy">Lv.1 Easy</button>
                             <button type="button" class="seg-btn {d2}" data-action="lobby-set-diff" data-val="normal">Lv.2 Normal</button>
@@ -605,7 +605,7 @@ impl App {
                   <div class="applet-panel" style="flex:1;">
                     <div class="applet-panel-head">
                       <span>Players ({cur}/{max})</span>
-                      <span class="head-sub">Click bot face, Lv badge, or color</span>
+                      <span class="head-sub">Click face, Lv, or color to edit</span>
                     </div>
                     <div class="applet-panel-body">
                       <div class="lobby-seats-list">{seats_html}</div>
@@ -616,7 +616,7 @@ impl App {
                 <div class="lobby-right-col">
                   <div class="applet-panel">
                     <div class="applet-panel-head">
-                      <span>Vote for Map (4 Classic · 4 Modern)</span>
+                      <span>Map Vote</span>
                       <span class="head-sub">{vote_head_sub}</span>
                     </div>
                     <div class="applet-panel-body">
@@ -627,13 +627,13 @@ impl App {
 
                       <div class="map-era-head">
                         <span class="era-tag classic">CLASSIC</span>
-                        <span>Original 2002 Ninja Games Maps</span>
+                        <span>Original 2002</span>
                       </div>
                       <div class="map-grid-4">{classic_map_cards}</div>
 
                       <div class="map-era-head modern">
                         <span class="era-tag modern">MODERN</span>
-                        <span>New Restoration Arenas <span class="custom-tag">CUSTOM</span></span>
+                        <span>Restoration <span class="custom-tag">CUSTOM</span></span>
                       </div>
                       <div class="map-grid-4">{modern_map_cards}</div>
                     </div>
@@ -789,15 +789,14 @@ impl App {
             r##"
             <div class="applet-subscreen">
               <div class="applet-toolbar">
-                <h2>Character Lab · Face Slicer &amp; Suit Paint</h2>
+                <h2>Character Lab</h2>
                 <button type="button" class="btn-mini" data-action="lab-random-all">Randomize All</button>
               </div>
 
               <div class="lab-grid">
                 <div class="applet-panel">
                   <div class="applet-panel-head">
-                    <span>Live Pilot &amp; Suit Preview</span>
-                    <span class="head-sub">35,937 Faces</span>
+                    <span>Live Preview</span>
                   </div>
                   <div class="lab-stage">
                     <div class="lab-face-frame">
@@ -810,24 +809,24 @@ impl App {
                       <canvas class="lab-rb-front" id="lab-rb-win" width="62" height="92"></canvas>
                     </div>
                     <div style="font-size:11px; color:#4b473e; text-align:center;">
-                      Live RGB suit &amp; face glass tint across all directions &amp; victory pose
+                      Left · Front · Right · Victory
                     </div>
                   </div>
                 </div>
 
                 <div class="applet-panel">
-                  <div class="applet-panel-head"><span>Pilot Identity &amp; Customization</span></div>
+                  <div class="applet-panel-head"><span>Customization</span></div>
                   <div class="applet-panel-body lab-controls-body">
                     <div>
-                      <label class="field-label" for="lab-name-input">Pilot Callsign</label>
+                      <label class="field-label" for="lab-name-input">Callsign</label>
                       <input type="text" id="lab-name-input" class="text-input" maxlength="20" value="{name}" />
                     </div>
 
                     <div>
-                      <span class="field-label">Robot Suit Color (Presets or Custom RGB)</span>
+                      <span class="field-label">Suit Color</span>
                       <div class="swatch-row">
                         {suits}
-                        <label class="custom-color-wrap" title="Pick any custom suit RGB color">
+                        <label class="custom-color-wrap" title="Custom RGB suit color">
                           <input type="color" id="lab-color-picker" class="custom-color-input" value="{suit_hex}" />
                           <span>custom</span>
                         </label>
@@ -835,10 +834,10 @@ impl App {
                     </div>
 
                     <div>
-                      <span class="field-label">Suit Face Glass Color <span class="custom-tag">CUSTOM</span></span>
+                      <span class="field-label">Face Glass <span class="custom-tag">CUSTOM</span></span>
                       <div class="swatch-row">
                         {visors}
-                        <label class="custom-color-wrap" title="Pick any custom helmet face glass RGB color">
+                        <label class="custom-color-wrap" title="Custom RGB face glass color">
                           <input type="color" id="lab-visor-picker" class="custom-color-input" value="{visor_hex}" />
                           <span>custom</span>
                         </label>
@@ -846,7 +845,7 @@ impl App {
                     </div>
 
                     <div>
-                      <span class="field-label">Mix &amp; Match Classic Face Parts (35,937 Combos)</span>
+                      <span class="field-label">Face Parts (35,937 combos)</span>
                       <div class="face-stepper-row">
                         <span class="face-stepper-label">Hair / Hat</span>
                         <button type="button" class="face-stepper-btn" data-action="lab-part" data-val="top:-1">&lsaquo;</button>
@@ -962,7 +961,7 @@ impl App {
             r##"
             <div class="applet-subscreen">
               <div class="applet-toolbar">
-                <h2>Arcade Manual · How to Play Teslatron</h2>
+                <h2>How to Play</h2>
                 <div style="display:flex; gap:6px;">
                   <button type="button" class="btn-mini" data-action="nav" data-val="settings">Settings &amp; Controls</button>
                   <button type="button" class="btn-mini" data-action="nav" data-val="lobby">Go to Lobby &raquo;</button>
@@ -971,54 +970,54 @@ impl App {
 
               <div class="manual-grid">
                 <div class="applet-panel">
-                  <div class="applet-panel-head"><span>Controls</span><span class="head-sub">Live bindings · edit in Settings</span></div>
+                  <div class="applet-panel-head"><span>Controls</span><span class="head-sub">Remappable in Settings</span></div>
                   <div class="applet-panel-body" style="display:flex; flex-direction:column;">
                     <div class="manual-ctrl-row">
-                      <strong>Move Robot (Solo)</strong>
+                      <strong>Move (Solo)</strong>
                       <span class="keycap">{p1_move}</span>
                     </div>
                     <div class="manual-ctrl-row">
-                      <strong>Plant Tesla Bomb (P1)</strong>
+                      <strong>Plant Bomb (P1)</strong>
                       <span class="keycap" style="min-width:86px;">{p1_bomb}</span>
                     </div>
                     <div class="manual-ctrl-row">
-                      <strong>In-Game Speech Bubble</strong>
+                      <strong>Speech Bubble</strong>
                       <span class="keycap" style="min-width:86px;">{k_chat}</span>
                     </div>
                     <div class="manual-ctrl-row">
-                      <strong>Pause / Mute SFX</strong>
+                      <strong>Pause / Mute</strong>
                       <span><span class="keycap">{k_pause}</span> <span class="keycap">Esc</span> / <span class="keycap">{k_mute}</span></span>
                     </div>
                     <div class="manual-ctrl-row">
-                      <strong>Local Player 2 (when added)</strong>
+                      <strong>Local Player 2</strong>
                       <span><span class="keycap">{p2_move}</span> + <span class="keycap">{p2_bomb}</span></span>
                     </div>
                     <div class="manual-ctrl-row">
-                      <strong>Controllers (Any Gamepad)</strong>
+                      <strong>Gamepad</strong>
                       <span><span class="keycap">D-Pad / Stick</span> + <span class="keycap">{gp_bomb}</span></span>
                     </div>
                   </div>
                 </div>
 
                 <div class="applet-panel">
-                  <div class="applet-panel-head"><span>Power-Ups</span><span class="head-sub">Found inside blue blocks</span></div>
+                  <div class="applet-panel-head"><span>Power-Ups</span><span class="head-sub">Inside blue blocks</span></div>
                   <div class="applet-panel-body">
                     <div class="powerup-manual-list">
                       <div class="powerup-manual-card">
                         <canvas class="manual-pu" data-pu="bomb" width="33" height="32"></canvas>
-                        <div><strong>Extra Bomb</strong><div style="font-size:11px; color:#4f4c45;">Plant more bombs at once (max 7).</div></div>
+                        <div><strong>Extra Bomb</strong><div style="font-size:11px; color:#4f4c45;">+1 bomb slot (max 7).</div></div>
                       </div>
                       <div class="powerup-manual-card">
                         <canvas class="manual-pu" data-pu="lightning" width="33" height="32"></canvas>
-                        <div><strong>Longer Blasts</strong><div style="font-size:11px; color:#4f4c45;">Extends electric beam range (max 7).</div></div>
+                        <div><strong>Longer Blasts</strong><div style="font-size:11px; color:#4f4c45;">+1 beam tile range (max 7).</div></div>
                       </div>
                       <div class="powerup-manual-card">
                         <canvas class="manual-pu" data-pu="boot" width="33" height="32"></canvas>
-                        <div><strong>Speed Boost</strong><div style="font-size:11px; color:#4f4c45;">Faster movement &amp; tighter dodges.</div></div>
+                        <div><strong>Speed Boost</strong><div style="font-size:11px; color:#4f4c45;">Faster movement speed.</div></div>
                       </div>
                       <div class="powerup-manual-card">
                         <canvas class="manual-pu" data-pu="heart" width="33" height="32"></canvas>
-                        <div><strong>Extra Life</strong><div style="font-size:11px; color:#4f4c45;">Adds +1 red heart (max 7).</div></div>
+                        <div><strong>Extra Life</strong><div style="font-size:11px; color:#4f4c45;">+1 red heart (max 7).</div></div>
                       </div>
                     </div>
                   </div>
@@ -1026,13 +1025,12 @@ impl App {
               </div>
 
               <div class="applet-panel">
-                <div class="applet-panel-head"><span>Pro Tips &amp; Classic Quirks</span></div>
+                <div class="applet-panel-head"><span>Tips &amp; Quirks</span></div>
                 <div class="applet-panel-body" style="font-size:11.5px; color:#2b2923; display:flex; flex-direction:column; gap:5px; line-height:1.42;">
-                  <div>• Vote for maps in the Lobby before starting — if nobody votes, a <strong>random map</strong> (all 8, or Classic-only in Pure 2002) is picked automatically.</div>
-                  <div>• Bombs trigger instant <strong>chain reactions</strong> when hit by another blast; exposed power-ups get vaporized by later blasts.</div>
-                  <div>• <strong>Classic Half-Tile Glitch:</strong> stand on a half-tile edge and hold walk into a block — you stay stopped locally while opponents see you walk past it until you stop or take damage!</div>
-                  <div>• <strong>Custom Restoration Rules <span class="custom-tag">CUSTOM</span>:</strong> toggle <em>Bomb Kick</em>, <em>2× Loot</em>, <em>Mega Start</em>, or <em>Callouts</em> in the Lobby (or click <em>Pure 2002</em> for authentic rules), and press <strong>1–4</strong> in-game for instant quick-taunt speech bubbles!</div>
-                  <div>• Win matches against <strong>Lv.1 Easy</strong> through <strong>Lv.4 Master</strong> bots (customize each bot individually in the Lobby) to climb the Arena Rating ladder all the way to <strong>Tesla God</strong>.</div>
+                  <div>• No Lobby votes picks a random map (Classic-only in <strong>Pure 2002</strong>).</div>
+                  <div>• Blasts chain-detonate bombs instantly and destroy exposed power-ups.</div>
+                  <div>• <strong>Half-Tile Glitch:</strong> hold walk from a half-tile edge into a block to walk past it on opponents&rsquo; views until you stop or take damage.</div>
+                  <div>• Press <strong>1–4</strong> mid-match for quick taunts; toggle custom mutators or <strong>Pure 2002</strong> in the Lobby.</div>
                 </div>
               </div>
 
@@ -1471,7 +1469,7 @@ impl App {
                 <div class="settings-col">
                   <div class="applet-panel">
                     <div class="applet-panel-head">
-                      <span>Connected Controllers (All Gamepads)</span>
+                      <span>Connected Controllers</span>
                       <span class="head-sub" id="settings-pad-count">{pad_count_lbl}</span>
                     </div>
                     <div class="applet-panel-body">
@@ -1492,7 +1490,7 @@ impl App {
 
                   <div class="applet-panel">
                     <div class="applet-panel-head">
-                      <span>Controller Button Bindings</span>
+                      <span>Controller Bindings</span>
                       <button type="button" class="btn-mini" data-action="settings-reset-pad" style="padding:0 6px; font-size:10px;">Reset Pad</button>
                     </div>
                     <div class="applet-panel-body">
@@ -1506,7 +1504,7 @@ impl App {
                         <div class="hotkey-item"><span>D-Pad Left</span>{gp_left}</div>
                         <div class="hotkey-item"><span>D-Pad Right</span>{gp_right}</div>
                       </div>
-                      <p class="settings-hint">Works with Xbox, PlayStation, Switch, 8BitDo &amp; generic USB/Bluetooth controllers. Click any button slot, then press any button on your controller.</p>
+                      <p class="settings-hint">Click any slot, then press a controller button to rebind.</p>
                     </div>
                   </div>
                 </div>
@@ -1514,7 +1512,7 @@ impl App {
                 <div class="settings-col">
                   <div class="applet-panel">
                     <div class="applet-panel-head">
-                      <span>Keyboard Movement &amp; Bomb Hotkeys</span>
+                      <span>Keyboard Hotkeys</span>
                       <button type="button" class="btn-mini" data-action="settings-reset-keys" style="padding:0 6px; font-size:10px;">Reset Keys</button>
                     </div>
                     <div class="applet-panel-body">
@@ -1534,14 +1532,13 @@ impl App {
                           <tr><td>Plant Bomb</td><td>{p1_bomb}</td><td>{p2_bomb}</td></tr>
                         </tbody>
                       </table>
-                      <p class="settings-hint">In Solo play, both P1 Primary and P1 Alt work together with equal priority. In Local 2P, P1 uses the left column and P2 uses the right column.</p>
+                      <p class="settings-hint">Solo: both columns work. Local 2P: P1 uses left, P2 uses right.</p>
                     </div>
                   </div>
 
                   <div class="applet-panel">
                     <div class="applet-panel-head">
-                      <span>Utility, Quick Taunts &amp; Audio</span>
-                      <span class="head-sub">Saved automatically</span>
+                      <span>Utility, Taunts &amp; Audio</span>
                     </div>
                     <div class="applet-panel-body">
                       <div class="hotkey-grid-2">
@@ -1602,7 +1599,7 @@ impl App {
 
     pub(super) fn render_detected_controllers_html(&self) -> String {
         if self.input.connected_pads.is_empty() {
-            return r##"<div class="pad-empty-box"><strong>No controllers detected yet.</strong><br/>Connect any USB or Bluetooth controller (Xbox, PlayStation, Switch, 8BitDo, or generic gamepad) and <strong>press any button on it</strong> to wake browser detection.</div>"##.to_string();
+            return r##"<div class="pad-empty-box"><strong>No controllers detected.</strong><br/>Connect any USB/Bluetooth gamepad and <strong>press any button</strong> to wake detection.</div>"##.to_string();
         }
         let gp = &self.profile.controls.gamepad;
         let mut html = String::new();

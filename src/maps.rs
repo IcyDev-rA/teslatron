@@ -117,15 +117,15 @@ impl MapId {
 
     pub fn description(self) -> &'static str {
         match self {
-            MapId::Standard => "Classic — The original balanced 13×11 grid.",
-            MapId::OnePassage => "Classic — Only one gap connects the two sides.",
-            MapId::Walls => "Classic — Extra walls block the routes around the edges.",
-            MapId::Hearts => "Classic — Two extra hearts sit on the center line.",
+            MapId::Standard => "Original balanced 13×11 grid.",
+            MapId::OnePassage => "Single central gap connects both halves.",
+            MapId::Walls => "Extra perimeter walls funneling edge routes.",
+            MapId::Hearts => "Two preset hearts on the center line.",
             // [CUSTOM FEATURE] Modern map descriptions
-            MapId::Crossfire => "Modern [Custom] — Wide-open sniper lanes with 4 corner bunkers.",
-            MapId::Citadel => "Modern [Custom] — 4-gate central fortress guarding Bomb & Lightning loot.",
-            MapId::SpiralMaze => "Modern [Custom] — Twin-spiral corridors with N/S Speed Boot gates.",
-            MapId::VoltVault => "Modern [Custom] — Treasure bunkers guarding 4 guaranteed power-ups.",
+            MapId::Crossfire => "Open sniper lanes with 4 corner bunkers.",
+            MapId::Citadel => "4-gate fortress guarding Bomb & Lightning loot.",
+            MapId::SpiralMaze => "Twin-spiral corridors with N/S Speed Boot gates.",
+            MapId::VoltVault => "Corner bunkers guarding 4 guaranteed power-ups.",
         }
     }
 
