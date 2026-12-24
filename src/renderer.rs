@@ -516,7 +516,14 @@ impl<'a> ArenaRenderer<'a> {
         } else if game.sudden_death.banner_timer > 0.0 && game.phase == GamePhase::Playing {
             self.draw_center_banner("SUDDEN DEATH!", Some("walls are closing in!"), false);
         } else if game.phase == GamePhase::Finished {
-            self.draw_center_banner(&game.winner_message, Some("click Rematch to play again"), false);
+            if game.is_preview_demo {
+                self.draw_center_banner(&game.winner_message, None, false);
+            } else {
+                self.ctx.save();
+                self.ctx.set_fill_style_str("rgba(10, 14, 18, 0.30)");
+                self.ctx.fill_rect(0.0, 0.0, self.w, self.h);
+                self.ctx.restore();
+            }
         }
     }
 

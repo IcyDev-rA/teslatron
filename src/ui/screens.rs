@@ -1267,11 +1267,44 @@ impl App {
                 </div>
 
                 <div class="ingame-end-actions" id="ingame-end-actions">
-                  <div class="end-match-summary" id="end-match-summary"></div>
-                  <div class="end-match-btn-row">
-                    <button type="button" class="btn-arcade-primary" data-action="rematch">Rematch &raquo;</button>
-                    <button type="button" class="btn-arcade-secondary" data-action="exit-to-lobby">Back to Lobby</button>
-                    <button type="button" class="btn-arcade-secondary" data-action="say-gg">Say GG!</button>
+                  <div class="end-dialog">
+                    <div class="xp-titlebar end-dialog-titlebar">
+                      <div class="xp-title-left">
+                        <span class="xp-title-text" id="end-dialog-title">Match Complete</span>
+                      </div>
+                      <span class="end-outcome-badge" id="end-outcome-badge">VICTORY</span>
+                    </div>
+                    <div class="end-dialog-body">
+                      <div class="end-winner-row">
+                        <div class="end-winner-portrait-wrap" id="end-winner-portrait-wrap">
+                          <canvas class="end-winner-face" id="end-winner-face" width="58" height="78"></canvas>
+                        </div>
+                        <div class="end-winner-info">
+                          <div class="end-winner-name" id="end-winner-name">Match Over</div>
+                          <div class="end-match-meta" id="end-match-meta">Classic · 0:00</div>
+                        </div>
+                      </div>
+                      <div class="end-stats-grid">
+                        <div class="end-stat-box">
+                          <span class="end-stat-label">KOs</span>
+                          <span class="end-stat-val" id="end-stat-kos">0</span>
+                        </div>
+                        <div class="end-stat-box">
+                          <span class="end-stat-label">Rating</span>
+                          <span class="end-stat-val" id="end-stat-rating">1000</span>
+                        </div>
+                        <div class="end-stat-box">
+                          <span class="end-stat-label">Rank</span>
+                          <span class="end-stat-val" id="end-stat-rank">Rookie Spark</span>
+                        </div>
+                      </div>
+                      <div class="end-award-row" id="end-award-row" style="display: none;"></div>
+                      <div class="end-match-btn-row">
+                        <button type="button" class="btn-arcade-primary" data-action="rematch">Rematch &raquo;</button>
+                        <button type="button" class="btn-arcade-secondary" data-action="exit-to-lobby">Back to Lobby</button>
+                        <button type="button" class="btn-arcade-secondary end-btn-gg" data-action="say-gg">Say GG!</button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

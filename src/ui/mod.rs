@@ -344,25 +344,84 @@ impl App {
                         g.push_arena_feed(summary.clone());
                     }
                     self.room.push_chat(true, None, summary);
-                    if let Some(sum_el) = self.doc.get_element_by_id("end-match-summary") {
-                        // [CUSTOM FEATURE] Append custom Post-Match Award label when enabled
-                        let award_suffix = match p1_award {
-                            Some(ref a) => format!(" · Award: {a}"),
-                            None => String::new(),
+                    let (winner_msg, winner_visual) = self
+                        .active_match
+                        .as_ref()
+                        .map(|g| {
+                            let vis = g.winner_id.and_then(|wid| {
+                                g.players
+                                    .iter()
+                                    .find(|p| p.id == wid)
+                                    .map(|p| (p.face, p.suit.shaded_bg(0.62)))
+                            });
+                            (g.winner_message.clone(), vis)
+                        })
+                        .unwrap_or_else(|| ("Match Over".to_string(), None));
+
+                    if let Some(badge) = self.doc.get_element_by_id("end-outcome-badge") {
+                        let (label, cls) = if winner_visual.is_none() {
+                            ("DRAW", "end-outcome-badge draw")
+                        } else if p1_won {
+                            ("VICTORY", "end-outcome-badge")
+                        } else {
+                            ("DEFEAT", "end-outcome-badge defeat")
                         };
-                        sum_el.set_text_content(Some(&format!(
-                            "{} · {}:{:02} · {} KO{} · Rating {} ({sign}{delta} pts · {}){award_suffix}",
+                        badge.set_text_content(Some(label));
+                        badge.set_class_name(cls);
+                    }
+                    if let Some(wrap) = self.doc.get_element_by_id("end-winner-portrait-wrap") {
+                        if let Some((ref face, ref bg)) = winner_visual {
+                            let _ = wrap.set_attribute("style", &format!("background: {bg};"));
+                            if let Some(cv) = self
+                                .doc
+                                .get_element_by_id("end-winner-face")
+                                .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
+                            {
+                                self.atlas.render_face(&self.doc, face, &cv, false);
+                            }
+                        } else {
+                            let _ = wrap.set_attribute("style", "display: none;");
+                        }
+                    }
+                    if let Some(el) = self.doc.get_element_by_id("end-winner-name") {
+                        el.set_text_content(Some(&winner_msg));
+                    }
+                    if let Some(el) = self.doc.get_element_by_id("end-match-meta") {
+                        el.set_text_content(Some(&format!(
+                            "{} · {}:{:02}",
                             self.room.map_id.name(),
                             elapsed_secs / 60,
                             elapsed_secs % 60,
-                            p1_eliminations,
-                            if p1_eliminations == 1 { "" } else { "s" },
-                            self.profile.stats.rating,
-                            tier.title,
                         )));
                     }
+                    if let Some(el) = self.doc.get_element_by_id("end-stat-kos") {
+                        el.set_text_content(Some(&p1_eliminations.to_string()));
+                    }
+                    if let Some(el) = self.doc.get_element_by_id("end-stat-rating") {
+                        let delta_cls = if delta >= 0 {
+                            "end-delta-pos"
+                        } else {
+                            "end-delta-neg"
+                        };
+                        el.set_inner_html(&format!(
+                            "{} <span class=\"{delta_cls}\">({sign}{delta})</span>",
+                            self.profile.stats.rating
+                        ));
+                    }
+                    if let Some(el) = self.doc.get_element_by_id("end-stat-rank") {
+                        el.set_text_content(Some(tier.title));
+                    }
+                    if let Some(el) = self.doc.get_element_by_id("end-award-row") {
+                        // [CUSTOM FEATURE] Display custom Post-Match Award row when enabled
+                        if let Some(ref a) = p1_award {
+                            el.set_text_content(Some(&format!("Award: {a}")));
+                            let _ = el.set_attribute("style", "display: block;");
+                        } else {
+                            let _ = el.set_attribute("style", "display: none;");
+                        }
+                    }
                     if let Some(el) = self.doc.get_element_by_id("ingame-end-actions") {
-                        let _ = el.set_attribute("style", "display: flex;");
+                        let _ = el.set_attribute("style", "display: block;");
                     }
                 }
             }
