@@ -19,7 +19,7 @@
   --font-xp-title: "Trebuchet MS", Tahoma, Verdana, sans-serif;
   --stage-pad: clamp(4px, 1.2vmin, 14px);
   --taskbar-h: 30px;
-  --ingame-sidebar-w: clamp(138px, 13.5vw, 210px);
+  --ingame-sidebar-w: clamp(130px, 11vw, 156px);
 }
 
 *,
@@ -2136,10 +2136,10 @@ input[type="checkbox"]:checked::after {
 
 .classic-roster-card {
   border: 2px solid #000000;
-  padding: clamp(3px, 0.35vw, 5px);
+  padding: 4px;
   display: flex;
   flex-direction: column;
-  gap: clamp(3px, 0.35vh, 5px);
+  gap: 4px;
   min-width: 0;
 }
 
@@ -2154,7 +2154,8 @@ input[type="checkbox"]:checked::after {
   background: #ffffff;
   border: 1px solid #000000;
   padding: 1px 4px;
-  font-size: clamp(10px, 0.85vw, 13px);
+  font-size: clamp(10px, 0.8vw, 12px);
+  line-height: 1.2;
   font-weight: 700;
   color: #000000;
   white-space: nowrap;
@@ -2164,13 +2165,13 @@ input[type="checkbox"]:checked::after {
 
 .classic-card-inner {
   display: flex;
-  gap: clamp(4px, 0.45vw, 7px);
+  gap: 5px;
   align-items: stretch;
   min-width: 0;
 }
 
 .classic-face-canvas {
-  width: clamp(38px, 4vw, 60px);
+  width: clamp(42px, 3.8vw, 52px);
   height: auto;
   aspect-ratio: 29 / 39;
   border: 1px solid #000000;
@@ -2185,29 +2186,33 @@ input[type="checkbox"]:checked::after {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 3px;
-  align-items: end;
+  align-items: stretch;
 }
 
 .meter-col {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  justify-content: space-between;
+  gap: 3px;
   min-width: 0;
 }
 
 .meter-bars {
   width: 100%;
+  flex: 1;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 2px;
 }
 
 .meter-seg {
-  height: clamp(3px, 0.48vh, 6px);
+  flex: 1;
+  min-height: 4px;
   width: 100%;
   background: #101624;
-  border: 1px solid rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(0, 0, 0, 0.7);
 }
 
 .meter-seg.filled {
@@ -2215,8 +2220,9 @@ input[type="checkbox"]:checked::after {
 }
 
 .meter-icon-canvas {
-  width: clamp(13px, 1.3vw, 18px);
-  height: clamp(13px, 1.3vw, 18px);
+  width: clamp(13px, 1.2vw, 16px);
+  height: clamp(13px, 1.2vw, 16px);
+  flex-shrink: 0;
   display: block;
 }
 
@@ -2357,13 +2363,17 @@ input[type="checkbox"]:checked::after {
 
 /* Short landscape laptops (e.g. 1280x720 / 1366x768): tighten 5-player sidebar so all cards fit cleanly */
 @media (max-height: 760px) and (min-width: 861px) {
+  .ingame-sidebar {
+    width: 124px;
+  }
+
   .classic-roster-card {
     padding: 3px;
     gap: 2px;
   }
 
   .classic-face-canvas {
-    width: 34px;
+    width: 36px;
   }
 
   .meter-bars {
@@ -2371,7 +2381,7 @@ input[type="checkbox"]:checked::after {
   }
 
   .meter-seg {
-    height: 3px;
+    min-height: 3px;
   }
 
   .meter-icon-canvas {
