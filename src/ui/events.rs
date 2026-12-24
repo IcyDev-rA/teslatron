@@ -5,7 +5,8 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::JsCast;
 use web_sys::{
-    Document, Element, Event, EventTarget, HtmlInputElement, KeyboardEvent, MouseEvent, Window,
+    Document, Element, Event, EventTarget, HtmlInputElement, KeyboardEvent, MouseEvent,
+    PopStateEvent, Window,
 };
 
 use crate::config::{Difficulty, FaceConfig};
@@ -13,6 +14,7 @@ use crate::custom::quick_taunt_by_index;
 use crate::game::GamePhase;
 use crate::input::{poll_browser_gamepads, ControlBindings, GamepadBindings, PlayerKeyBindings};
 use crate::maps::MapId;
+use crate::nav::NavDir;
 
 use super::dom::is_typing_target;
 use super::state::{LabDraft, RebindTarget, View, WikiSection};
@@ -41,6 +43,27 @@ impl App {
         root: &Element,
     ) {
         listen(doc, "click", app, |st, ev: MouseEvent| st.handle_click(&ev));
+        // [CUSTOM FEATURE] Mouse side buttons (Mouse4 = Back, Mouse5 = Forward) + browser History API sync
+        listen(window, "mousedown", app, |_st, ev: MouseEvent| {
+            if NavDir::from_mouse_button(ev.button()).is_some() {
+                ev.prevent_default();
+            }
+        });
+        listen(window, "auxclick", app, |_st, ev: MouseEvent| {
+            if NavDir::from_mouse_button(ev.button()).is_some() {
+                ev.prevent_default();
+            }
+        });
+        listen(window, "mouseup", app, |st, ev: MouseEvent| {
+            if let Some(dir) = NavDir::from_mouse_button(ev.button()) {
+                ev.prevent_default();
+                ev.stop_propagation();
+                st.pending_mouse_nav = Some((dir, st.popstate_seq, 2));
+            }
+        });
+        listen(window, "popstate", app, |st, ev: PopStateEvent| {
+            st.handle_popstate(&ev);
+        });
         listen(root, "input", app, |st, ev: Event| st.handle_input(&ev));
         listen(root, "change", app, |st, ev: Event| st.handle_change(&ev));
         listen(root, "submit", app, |st, ev: Event| st.handle_submit(&ev));
@@ -253,7 +276,6 @@ impl App {
             "nav" => {
                 ev.prevent_default();
                 self.sound.play_ui_click();
-                self.rebind_target = None;
                 let next = match val.as_str() {
                     "title" => View::Title,
                     "lobby" => View::Lobby,
@@ -267,25 +289,14 @@ impl App {
                     "wiki" => View::Wiki,
                     _ => View::Title,
                 };
-                self.active_match = None;
-                self.match_canvas = None;
-                self.inline_chat_open = false;
-                if let Some(body) = self.doc.body() {
-                    let _ = body.class_list().remove_1("in-match");
-                }
-                self.view = next;
-                self.render_all();
+                self.navigate_to(next, None);
             }
             "win-close" => {
                 self.sound.play_ui_click();
-                self.rebind_target = None;
                 match self.view {
                     View::InGame => self.exit_match_to_lobby(),
                     View::Title => {}
-                    _ => {
-                        self.view = View::Title;
-                        self.render_all();
-                    }
+                    _ => self.navigate_to(View::Title, None),
                 }
             }
             "toggle-sfx" => self.toggle_sfx(),
@@ -480,8 +491,7 @@ impl App {
                     self.room.sync_host_profile(&self.profile, &wanted_suit);
                 }
                 self.sound.play_ui_click();
-                self.view = View::Title;
-                self.render_all();
+                self.navigate_to(View::Title, None);
             }
             // [CUSTOM FEATURE] Settings & Controls live rebinding & gamepad assignment
             "rebind-key" => self.toggle_rebind_target(RebindTarget::Keyboard(val)),
@@ -553,9 +563,8 @@ impl App {
             }
             // [CUSTOM FEATURE] Internal Teslatron Wiki chapter navigation
             "wiki-tab" => {
-                self.wiki_section = WikiSection::from_slug(&val);
                 self.sound.play_ui_click();
-                self.render_all();
+                self.navigate_to(View::Wiki, Some(WikiSection::from_slug(&val)));
             }
             _ => {}
         }

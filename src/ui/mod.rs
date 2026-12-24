@@ -9,8 +9,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use wasm_bindgen::closure::Closure;
-use wasm_bindgen::JsCast;
-use web_sys::{Document, Element, HtmlCanvasElement, Window};
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::{Document, Element, HtmlCanvasElement, PopStateEvent, Window};
 
 use crate::artwork::{
     speaker_icon_svg, JAVA_CUP_ICON_SVG, ROBOT_LOGO_SVG, XP_CLOSE_SVG, XP_MAX_SVG, XP_MIN_SVG,
@@ -20,13 +20,14 @@ use crate::config::{default_seat_suit, get_rank_tier};
 use crate::custom::quick_taunt_by_index;
 use crate::game::{Game, GameEvent, MatchConfig, PlayerInputState};
 use crate::input::{format_key_code, poll_browser_gamepads, InputState};
+use crate::nav::{NavDir, NavHistory};
 use crate::profile::UserProfile;
 use crate::renderer::ArenaRenderer;
 use crate::sound::SoundEngine;
 use crate::sprites::SpriteAtlas;
 
 use dom::{escape_html, now_time_string};
-use state::{LabDraft, RebindTarget, RoomState, RosterItemDom, View, WikiSection};
+use state::{LabDraft, NavEntry, RebindTarget, RoomState, RosterItemDom, View, WikiSection};
 
 /// Root single-page application controller managing screens, RAF loop, audio, and match lifecycle.
 pub struct App {
@@ -46,6 +47,11 @@ pub struct App {
     pub(super) rebind_target: Option<RebindTarget>,
     /// [CUSTOM FEATURE] Active chapter in the internal Teslatron Wiki.
     pub(super) wiki_section: WikiSection,
+    /// [CUSTOM FEATURE] Page navigation history stack for mouse side-button & browser back/forward.
+    pub(super) nav_history: NavHistory<NavEntry>,
+    pub(super) history_api_active: bool,
+    pub(super) popstate_seq: u64,
+    pub(super) pending_mouse_nav: Option<(NavDir, u64, u8)>,
     pad_taunt_cycle: usize,
     settings_pad_refresh_accum: f64,
 
@@ -81,6 +87,15 @@ impl App {
         let input = InputState::with_bindings(profile.controls.clone());
         let now = window.performance().map(|p| p.now()).unwrap_or(0.0);
         let room = RoomState::default_for_profile(&profile, &mut atlas, &doc);
+        let nav_history = NavHistory::new(NavEntry::new(View::Title, WikiSection::Overview));
+        let history_api_active = window
+            .history()
+            .ok()
+            .and_then(|h| {
+                h.replace_state_with_url(&JsValue::from_f64(nav_history.current_id() as f64), "", None)
+                    .ok()
+            })
+            .is_some();
 
         let app = Rc::new(RefCell::new(Self {
             window: window.clone(),
@@ -96,6 +111,10 @@ impl App {
             room,
             rebind_target: None,
             wiki_section: WikiSection::Overview,
+            nav_history,
+            history_api_active,
+            popstate_seq: 0,
+            pending_mouse_nav: None,
             pad_taunt_cycle: 0,
             settings_pad_refresh_accum: 0.0,
             demo_game: None,
@@ -194,6 +213,18 @@ impl App {
             0.0
         };
         self.last_frame_ms = now_ms;
+
+        // [CUSTOM FEATURE] Execute queued mouse side-button navigation if native popstate did not fire
+        if let Some((dir, seq, ticks_left)) = self.pending_mouse_nav {
+            if ticks_left <= 1 {
+                self.pending_mouse_nav = None;
+                if self.popstate_seq == seq {
+                    self.handle_mouse_nav(dir);
+                }
+            } else {
+                self.pending_mouse_nav = Some((dir, seq, ticks_left - 1));
+            }
+        }
 
         // [CUSTOM FEATURE] Poll all connected browser controllers every frame
         let pad_snapshots = poll_browser_gamepads(&self.window);
@@ -475,7 +506,7 @@ impl App {
         self.render_all();
     }
 
-    pub(super) fn exit_match_to_lobby(&mut self) {
+    fn cleanup_match_state(&mut self) {
         self.active_match = None;
         self.match_canvas = None;
         self.roster_dom.clear();
@@ -483,12 +514,104 @@ impl App {
         self.spectator_speed = 1;
         self.accumulator = 0.0;
         self.input.clear();
-        self.room.map_votes.clear_all();
         if let Some(body) = self.doc.body() {
             let _ = body.class_list().remove_1("in-match");
         }
-        self.view = View::Lobby;
+    }
+
+    /// [CUSTOM FEATURE] Navigates to a UI page or Wiki chapter and records it in navigation history.
+    pub(super) fn navigate_to(&mut self, view: View, wiki_section: Option<WikiSection>) {
+        self.rebind_target = None;
+        self.cleanup_match_state();
+        if view == View::Lab && self.lab_draft.is_none() {
+            self.lab_draft = Some(LabDraft::from_profile(&self.profile));
+        }
+        if let Some(sec) = wiki_section {
+            self.wiki_section = sec;
+        }
+        self.view = view;
+        let entry = NavEntry::new(self.view, self.wiki_section);
+        if let Some(id) = self.nav_history.push(entry) {
+            if self.history_api_active {
+                if let Ok(h) = self.window.history() {
+                    let _ = h.push_state_with_url(&JsValue::from_f64(id as f64), "", None);
+                }
+            }
+        }
         self.render_all();
+    }
+
+    fn apply_nav_entry(&mut self, entry: NavEntry) {
+        self.rebind_target = None;
+        if self.view == View::InGame {
+            self.room.map_votes.clear_all();
+        }
+        self.cleanup_match_state();
+        if entry.view == View::Lab && self.lab_draft.is_none() {
+            self.lab_draft = Some(LabDraft::from_profile(&self.profile));
+        }
+        self.view = entry.view;
+        self.wiki_section = entry.wiki_section;
+        self.sound.play_ui_click();
+        self.render_all();
+    }
+
+    pub(super) fn handle_popstate(&mut self, ev: &PopStateEvent) {
+        self.popstate_seq = self.popstate_seq.wrapping_add(1);
+        self.pending_mouse_nav = None;
+        let Some(id_f) = ev.state().as_f64() else {
+            return;
+        };
+        if !id_f.is_finite() || id_f < 0.0 {
+            return;
+        }
+        let id = id_f.round() as u64;
+        if let Some(entry) = self.nav_history.jump_to_id(id) {
+            if self.view != entry.view || self.wiki_section != entry.wiki_section {
+                self.apply_nav_entry(entry);
+            }
+        }
+    }
+
+    pub(super) fn handle_mouse_nav(&mut self, dir: NavDir) {
+        match dir {
+            NavDir::Back => {
+                if self.view == View::InGame {
+                    self.sound.play_ui_click();
+                    self.exit_match_to_lobby();
+                    return;
+                }
+                if !self.nav_history.can_go_back() {
+                    return;
+                }
+                if self.history_api_active
+                    && self.window.history().and_then(|h| h.back()).is_ok()
+                {
+                    return;
+                }
+                if let Some(entry) = self.nav_history.go_back() {
+                    self.apply_nav_entry(entry);
+                }
+            }
+            NavDir::Forward => {
+                if self.view == View::InGame || !self.nav_history.can_go_forward() {
+                    return;
+                }
+                if self.history_api_active
+                    && self.window.history().and_then(|h| h.forward()).is_ok()
+                {
+                    return;
+                }
+                if let Some(entry) = self.nav_history.go_forward() {
+                    self.apply_nav_entry(entry);
+                }
+            }
+        }
+    }
+
+    pub(super) fn exit_match_to_lobby(&mut self) {
+        self.room.map_votes.clear_all();
+        self.navigate_to(View::Lobby, None);
     }
 
     pub(super) fn render_all(&mut self) {

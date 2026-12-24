@@ -85,6 +85,19 @@ impl WikiSection {
     ];
 }
 
+/// Snapshot of a navigable UI page (top-level view plus active Wiki chapter).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NavEntry {
+    pub view: View,
+    pub wiki_section: WikiSection,
+}
+
+impl NavEntry {
+    pub fn new(view: View, wiki_section: WikiSection) -> Self {
+        Self { view, wiki_section }
+    }
+}
+
 /// [CUSTOM FEATURE] Active live-capture target while rebinding a keyboard hotkey or gamepad button.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RebindTarget {

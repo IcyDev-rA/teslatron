@@ -6,6 +6,7 @@ pub mod entities;
 pub mod bot_ai;
 pub mod game;
 pub mod input;
+pub mod nav;
 
 #[cfg(target_arch = "wasm32")]
 mod artwork;
