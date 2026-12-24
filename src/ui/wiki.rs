@@ -37,6 +37,7 @@ impl App {
 
         let article_html = match self.wiki_section {
             WikiSection::Overview => Self::wiki_overview_html(),
+            WikiSection::ClassicVsModern => Self::wiki_classic_vs_modern_html(),
             WikiSection::Creators => Self::wiki_creators_html(),
             WikiSection::Specs => Self::wiki_specs_html(),
             WikiSection::MapsRanks => Self::wiki_maps_and_ranks_html(),
@@ -104,19 +105,42 @@ impl App {
         r##"
         <div class="wiki-overview-split">
           <div class="wiki-prose">
-            <h3>What Was Teslatron?</h3>
+            <h3>What Teslatron Is About</h3>
             <p>
-              <strong>Teslatron</strong> is a fast-paced early-2000s browser multiplayer arena bomber created by
-              the independent Swedish studio <strong>Ninja Games</strong> in <strong>Gothenburg, Sweden</strong>,
-              and later hosted on the popular multiplayer portal <strong>GlobalFun</strong> (<code>globalfun.com</code>).
+              <strong>Teslatron</strong> is a fast-paced early-2000s multiplayer arena bomber created by the Swedish
+              indie studio <strong>Ninja Games</strong> (Gothenburg, Sweden) and hosted on <strong>GlobalFun</strong>
+              (<code>globalfun.com</code>). Two to five pilots step into a <strong>13&times;11 high-voltage test grid</strong>,
+              blast breakable blue energy cubes with timed Tesla bombs to uncover power-ups, trigger chain-reaction
+              lightning beams across corridors, and outlast every rival across <strong>3&ndash;5 hearts</strong> before
+              Sudden Death steel walls seal the arena.
             </p>
+
+            <h3>Story &amp; World Theme</h3>
             <p>
-              Inspired by classic grid bombers yet given its own unmistakable personality, Teslatron stood out
-              through its <strong>13&times;11 electrical arena</strong>, <strong>3-heart survival combat</strong>
-              (instead of one-hit kills), real-time <strong>comic speech bubbles</strong> triggered mid-match with
-              <code>ENTER</code>, a fiercely competitive ranking ladder crowned by <strong>Tesla God</strong>,
-              and an iconic <strong>3-part mix-and-match face customizer</strong> offering 35,937 pilot combinations.
+              Set in a playful, tongue-in-cheek early-2000s retro-sci-fi universe, Teslatron imagines eccentric
+              cartoon-faced pilots sealed inside brightly painted dome-helmet <strong>Tesla suits</strong>. Armed with
+              miniature high-voltage coils, contestants battle inside riveted industrial test chambers while trading
+              mid-match banter through floating <strong>comic speech bubbles</strong> — all competing to climb the
+              GlobalFun Arena Rating ladder and hold the legendary <strong>Tesla God</strong> crown.
             </p>
+
+            <h3>Restoration Direction &amp; Philosophy</h3>
+            <p>
+              This restoration follows a strict <strong>two-pillar direction</strong>:
+            </p>
+            <ul class="wiki-list" style="margin-bottom:8px;">
+              <li>
+                <strong>1. Preserve the 2002 Classic Core 1:1:</strong> Keep the exact 13&times;11 grid, original
+                pixel-art sprites, 35,937-combo face slicer, 3-heart combat, 4 original arenas, 1:1 Windows XP Java
+                Applet presentation, and even iconic quirks like the <em>half-tile block walk glitch</em> untouched.
+              </li>
+              <li>
+                <strong>2. Layer Optional Modern Enhancements Cleanly:</strong> Every modern addition — new arenas,
+                4-level tactical bots, Lobby mutators, map voting, universal gamepad support, custom hotkeys, and this
+                Wiki — is explicitly marked <code>[CUSTOM]</code> in both UI and backend so players can switch between
+                <strong>Pure 2002</strong> authenticity and expanded modern play anytime.
+              </li>
+            </ul>
 
             <h3>Historical Timeline</h3>
             <table class="wiki-table">
@@ -134,7 +158,7 @@ impl App {
                 </tr>
                 <tr>
                   <td><strong>~2012</strong></td>
-                  <td>As browser NPAPI Java Applets declined and GlobalFun pivoted away from web portals toward mobile games, the original Java servers went offline — leaving Teslatron unplayable for over a decade and remembered in nostalgic threads across Reddit and retro web-game forums.</td>
+                  <td>As browser NPAPI Java Applets declined and GlobalFun pivoted away from web portals toward mobile games, the original Java servers went offline — leaving Teslatron unplayable for over a decade.</td>
                 </tr>
                 <tr>
                   <td><strong>2026</strong></td>
@@ -168,12 +192,76 @@ impl App {
                 <tr><th>Genre</th><td>Multiplayer Arena Bomber</td></tr>
                 <tr><th>Players</th><td>2&ndash;5 per room</td></tr>
                 <tr><th>Arena Grid</th><td>13 &times; 11 tiles (33px native)</td></tr>
-                <tr><th>Classic Maps</th><td>4 (Standard, One Passage, Walls, Hearts)</td></tr>
+                <tr><th>Arenas</th><td>4 Classic + 4 Modern [CUSTOM]</td></tr>
                 <tr><th>Top Rank</th><td>Tesla God</td></tr>
                 <tr><th>Face Combos</th><td>35,937 (33 &times; 33 &times; 33)</td></tr>
               </tbody>
             </table>
           </aside>
+        </div>
+        "##
+        .to_string()
+    }
+
+    fn wiki_classic_vs_modern_html() -> String {
+        r##"
+        <div class="wiki-prose">
+          <h3>Classic (2002 Original) vs. Modern Restoration Features</h3>
+          <p>
+            To keep nostalgic authenticity crystal-clear, every feature in this game belongs to either the
+            <span class="era-tag classic">CLASSIC</span> <strong>Original 2002 Ninja Games Core</strong> or the
+            <span class="era-tag modern">MODERN</span> <span class="custom-tag">CUSTOM</span> <strong>Restoration Extensions</strong>
+            (isolated in <code>src/custom.rs</code> and explicitly marked <code>[CUSTOM FEATURE]</code> in the Rust backend).
+          </p>
+
+          <table class="wiki-table">
+            <thead>
+              <tr>
+                <th style="width:17%;">Area</th>
+                <th style="width:41%;"><span class="era-tag classic">CLASSIC</span> Original 2002 Core</th>
+                <th style="width:42%;"><span class="era-tag modern">MODERN</span> <span class="custom-tag">CUSTOM</span> Restoration Additions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Arenas &amp; Map Pick</strong></td>
+                <td>4 original 13&times;11 Ninja Games maps: <strong>Standard</strong>, <strong>One Passage</strong>, <strong>Walls</strong>, and <strong>Hearts</strong> (with its 2 preset center red hearts).</td>
+                <td>4 new symmetrical custom arenas: <strong>Crossfire</strong>, <strong>Citadel</strong>, <strong>Volt Spiral</strong>, and <strong>Power Vault</strong>, plus <strong>Lobby Map Voting</strong> (0 votes picks random; Bots Vote button) with live power-up map previews.</td>
+              </tr>
+              <tr>
+                <td><strong>Combat &amp; Rules</strong></td>
+                <td>3-heart survival (max 5), 4 authentic power-ups (<em>Bomb</em>, <em>Lightning</em>, <em>Boot</em>, <em>Heart</em>), 4-way chain-detonating electric beams, <strong>20:00 Classic</strong> timer, Sudden Death spiral walls, and the preserved <strong>Half-Tile Block Walk Glitch</strong>.</td>
+                <td>Optional toggleable Lobby mutators: <strong>Bomb Kick</strong> (slide bombs down corridors), <strong>2&times; Hyper Loot</strong>, <strong>Mega Start</strong> (3B/4R/3S), <strong>4:00 Arcade</strong> timer, Sudden Death klaxon/banner, and <strong>Spectator Fast-Forward</strong> (<code>1&times;/2&times;/4&times;</code>).</td>
+              </tr>
+              <tr>
+                <td><strong>Social &amp; Flair</strong></td>
+                <td><code>ENTER</code>-triggered white comic speech bubbles floating over your robot mid-match, plus the GlobalFun rating climb to <strong>Tesla God</strong>.</td>
+                <td><strong>Arcade Polish</strong> toggle: Quick-Taunt hotkeys (<code>1&ndash;4</code> or Gamepad Y), dynamic bot speech banter, <strong>First Blood / Double KO / Mega KO</strong> callouts, post-match ratings summary &amp; <strong>Awards</strong> (<em>MVP, Demolitions, Survivor</em>).</td>
+              </tr>
+              <tr>
+                <td><strong>Players &amp; AI</strong></td>
+                <td>Up to 5 players per arena (4 corners + center spawn) with colored left-sidebar roster HUD cards and live Bomb/Lightning/Heart stat bars.</td>
+                <td><strong>4 Distinct Bot AI Tiers</strong> (<em>Lv.1 Easy</em>, <em>Lv.2 Normal</em>, <em>Lv.3 Hard</em>, <em>Lv.4 Master</em> with chain simulation, cage traps &amp; Sudden Death dodging), per-bot face/suit/level editing, and <strong>Local 2-Player</strong> shared screen mode.</td>
+              </tr>
+              <tr>
+                <td><strong>Controls &amp; Input</strong></td>
+                <td>Arrow Keys movement, Spacebar bomb plant, and Enter in-game speech chat.</td>
+                <td>Equal-priority <strong>WASD + Arrows</strong> in solo play, <strong>Universal Browser Controller / Gamepad API</strong> support for all connected Xbox/PlayStation/Switch/USB pads (with P1/P2 assignment &amp; deadzone), and click-to-rebind hotkeys in <strong>Settings</strong>.</td>
+              </tr>
+              <tr>
+                <td><strong>Visuals, UI &amp; Audio</strong></td>
+                <td>Lossless RLE original sprites (<code>graphics.rle</code>, <code>faces.rle</code>), <code>33&times;33&times;33</code> (35,937) face slicer, RGB suit painting, exact <code>#6a877e</code> sage Java Applet arena, and 1:1 <strong>Windows XP Luna Blue</strong> window chrome.</td>
+                <td>Reimagined Title Screen with live <strong>Hall of Fame Ladder</strong> &amp; attract demo, Match Lobby, Character Lab, <strong>Settings &amp; Controls</strong>, responsive scaling, bottom <strong>Windows XP Taskbar</strong>, pure-Rust Web Audio synth SFX, and this <strong>Internal Wiki</strong>.</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="wiki-callout">
+            <strong>Want 100% Classic Rules?</strong> Click <strong>Pure 2002</strong> in the Match Lobby — it instantly
+            disables all gameplay mutators and Arcade Polish, and restricts random/bot map voting strictly to the
+            <strong>4 Classic 2002 Ninja Games arenas</strong>. Pair it with the <strong>20:00 Classic</strong> timer
+            for the authentic GlobalFun marathon experience!
+          </div>
         </div>
         "##
         .to_string()

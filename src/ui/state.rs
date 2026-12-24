@@ -33,6 +33,7 @@ pub enum View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WikiSection {
     Overview,
+    ClassicVsModern,
     Creators,
     Specs,
     MapsRanks,
@@ -43,6 +44,7 @@ pub enum WikiSection {
 impl WikiSection {
     pub fn from_slug(s: &str) -> Self {
         match s {
+            "features" => Self::ClassicVsModern,
             "creators" => Self::Creators,
             "specs" => Self::Specs,
             "maps" => Self::MapsRanks,
@@ -55,6 +57,7 @@ impl WikiSection {
     pub fn slug(self) -> &'static str {
         match self {
             Self::Overview => "overview",
+            Self::ClassicVsModern => "features",
             Self::Creators => "creators",
             Self::Specs => "specs",
             Self::MapsRanks => "maps",
@@ -65,17 +68,19 @@ impl WikiSection {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Overview => "Overview & History",
+            Self::Overview => "Story, Premise & History",
+            Self::ClassicVsModern => "Classic vs. Modern",
             Self::Creators => "Creators & Credits",
             Self::Specs => "Mechanics & Art Specs",
             Self::MapsRanks => "Arenas & Ranks",
             Self::Trivia => "Glitches & Lore",
-            Self::Restoration => "This Restoration",
+            Self::Restoration => "Architecture & License",
         }
     }
 
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Overview,
+        Self::ClassicVsModern,
         Self::Creators,
         Self::Specs,
         Self::MapsRanks,
