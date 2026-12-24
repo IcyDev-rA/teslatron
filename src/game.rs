@@ -3,7 +3,6 @@ use crate::config::{
     bot_face_preset, default_seat_suit, Difficulty, Direction, PowerUpType, Tile, CORNER_ASSIST,
     COUNTDOWN_SECONDS, GO_DISPLAY_SECONDS, GRID_H, GRID_W, HITBOX_RADIUS, HURT_ZAP_DURATION,
     INVULNERABILITY_DURATION, MATCH_DURATION, NAMEPLATE_SECONDS, SPAWN_POINTS,
-    VICTORY_RETURN_DELAY,
 };
 // [CUSTOM FEATURE] Isolated custom ruleset, Bomb Kick, callouts, bot banter & match awards
 use crate::custom::{self, BotBanterKind, CustomMatchState, CustomRules};
@@ -31,7 +30,6 @@ pub struct MatchConfig {
     pub duration_secs: f64,
     pub is_preview_demo: bool,
     pub sudden_death_enabled: bool,
-    pub auto_return_lobby: bool,
     pub seed: Option<u32>,
     /// [CUSTOM FEATURE] Optional custom ruleset (defaults to pure classic gameplay rules).
     pub custom_rules: CustomRules,
@@ -44,7 +42,6 @@ impl MatchConfig {
             duration_secs: MATCH_DURATION,
             is_preview_demo: false,
             sudden_death_enabled: true,
-            auto_return_lobby: false,
             seed: None,
             custom_rules: CustomRules::default(),
         }
@@ -245,19 +242,16 @@ pub enum GameEvent {
     RosterChanged,
     SystemLog(String),
     MatchEnded {
-        winner_id: Option<u32>,
         p1_won: bool,
         p1_eliminations: u32,
         /// [CUSTOM FEATURE] Post-Match Award label computed from `CustomMatchState`.
         p1_award: Option<String>,
     },
-    ReturnToLobby,
 }
 
 pub struct Game {
     pub map_id: MapId,
     pub is_preview_demo: bool,
-    pub auto_return_lobby: bool,
     /// [CUSTOM FEATURE] Active custom mutator ruleset for this match.
     pub custom_rules: CustomRules,
     /// [CUSTOM FEATURE] Per-match callouts, telemetry, and bot banter state.
@@ -283,8 +277,7 @@ pub struct Game {
 
     pub winner_id: Option<u32>,
     pub winner_message: String,
-    pub return_timer: f64,
-    pub return_fired: bool,
+    demo_restart_timer: f64,
 
     pub arena_feed: Vec<(String, f64)>,
     pub chat_typing: bool,
@@ -323,7 +316,6 @@ impl Game {
         Self {
             map_id: config.map_id,
             is_preview_demo: config.is_preview_demo,
-            auto_return_lobby: config.auto_return_lobby,
             custom_rules: config.custom_rules,
             custom_state: CustomMatchState::default(),
             grid,
@@ -355,8 +347,7 @@ impl Game {
             shake: ScreenShake::default(),
             winner_id: None,
             winner_message: String::new(),
-            return_timer: VICTORY_RETURN_DELAY,
-            return_fired: false,
+            demo_restart_timer: 2.5,
             arena_feed: Vec::new(),
             chat_typing: false,
             paused: false,
@@ -371,7 +362,6 @@ impl Game {
         seats: &[SeatConfig],
         is_preview_demo: bool,
         sudden_death_enabled: bool,
-        auto_return_lobby: bool,
         seed: Option<u32>,
     ) -> Self {
         Self::from_config(
@@ -380,7 +370,6 @@ impl Game {
                 duration_secs: MATCH_DURATION,
                 is_preview_demo,
                 sudden_death_enabled,
-                auto_return_lobby,
                 seed,
                 custom_rules: CustomRules::default(),
             },
@@ -421,7 +410,7 @@ impl Game {
 
     pub fn new_demo() -> Self {
         let seats = demo_seats();
-        Self::new(MapId::Standard, &seats, true, false, false, None)
+        Self::new(MapId::Standard, &seats, true, false, None)
     }
 
     pub fn drain_events(&mut self) -> Vec<GameEvent> {
@@ -506,15 +495,9 @@ impl Game {
             self.update_explosions(dt);
             self.update_sparks(dt);
             if self.is_preview_demo {
-                self.return_timer -= dt;
-                if self.return_timer <= 0.0 {
+                self.demo_restart_timer -= dt;
+                if self.demo_restart_timer <= 0.0 {
                     *self = Self::new_demo();
-                }
-            } else if self.auto_return_lobby && !self.return_fired {
-                self.return_timer -= dt;
-                if self.return_timer <= 0.0 {
-                    self.return_fired = true;
-                    self.events.push(GameEvent::ReturnToLobby);
                 }
             }
             return;
@@ -1258,11 +1241,7 @@ impl Game {
             return;
         }
         self.phase = GamePhase::Finished;
-        self.return_timer = if self.is_preview_demo {
-            2.5
-        } else {
-            VICTORY_RETURN_DELAY
-        };
+        self.demo_restart_timer = 2.5;
 
         if let Some(wi) = winner_idx {
             let wid = self.players[wi].id;
@@ -1303,7 +1282,6 @@ impl Game {
                 None
             };
             self.events.push(GameEvent::MatchEnded {
-                winner_id: self.winner_id,
                 p1_won,
                 p1_eliminations: p1_elims,
                 p1_award,
@@ -1415,7 +1393,7 @@ mod tests {
     #[test]
     fn bot_match_simulates_smoothly_with_explosions_and_eliminations() {
         let seats = demo_seats();
-        let mut game = Game::new(MapId::Hearts, &seats, true, true, false, Some(777));
+        let mut game = Game::new(MapId::Hearts, &seats, true, true, Some(777));
         assert_eq!(game.powerups.len(), 2);
 
         let idle = PlayerInputState::default();
@@ -1435,7 +1413,7 @@ mod tests {
         for s in &mut seats {
             s.is_bot = false;
         }
-        let mut game = Game::new(MapId::Standard, &seats, true, false, false, Some(123));
+        let mut game = Game::new(MapId::Standard, &seats, true, false, Some(123));
         game.players[0].x = 0.0;
         game.players[0].y = 0.0;
         game.players[0].max_bombs = 2;
@@ -1464,7 +1442,7 @@ mod tests {
         seats[1].is_bot = false;
         seats[1].local_player_index = Some(1);
 
-        let mut game = Game::new(MapId::Standard, &seats, true, false, false, Some(42));
+        let mut game = Game::new(MapId::Standard, &seats, true, false, Some(42));
         // Clear around (1, 0) and place a destructible block directly ahead at (2, 0) & (2, 1)
         game.grid.set(1, 0, Tile::Floor);
         game.grid.set(1, 1, Tile::Floor);
@@ -1526,7 +1504,7 @@ mod tests {
         seats[1].local_player_index = Some(1);
         seats.truncate(2);
 
-        let mut game = Game::new(MapId::Standard, &seats, false, true, false, Some(99));
+        let mut game = Game::new(MapId::Standard, &seats, false, true, Some(99));
         game.phase = GamePhase::Playing;
         game.time_remaining = 29.0;
         // Place bomb on the very first sudden death spiral tile (0, 0)
@@ -1559,7 +1537,7 @@ mod tests {
         let idle = PlayerInputState::default();
 
         for map in MapId::ALL {
-            let mut game = Game::new(map, &seats, false, true, false, Some(123));
+            let mut game = Game::new(map, &seats, false, true, Some(123));
             game.phase = GamePhase::Playing;
             game.time_remaining = 30.0;
             // Keep both players safely inside the final 3x3 center box so the match stays running
@@ -1594,7 +1572,7 @@ mod tests {
         seats[1].local_player_index = Some(1);
         seats.truncate(2);
 
-        let mut game = Game::new(MapId::Standard, &seats, false, false, false, Some(7));
+        let mut game = Game::new(MapId::Standard, &seats, false, false, Some(7));
         game.phase = GamePhase::Playing;
         game.powerups.clear();
         // Clear a clean lane on row 0: (2,0) .. (6,0)
@@ -1642,7 +1620,7 @@ mod tests {
     fn time_up_tiebreaker_honors_eliminations() {
         let mut seats = demo_seats();
         seats.truncate(2);
-        let mut game = Game::new(MapId::Standard, &seats, true, false, false, Some(7));
+        let mut game = Game::new(MapId::Standard, &seats, true, false, Some(7));
         game.players[0].lives = 2;
         game.players[0].eliminations = 3;
         game.players[1].lives = 2;
@@ -1659,7 +1637,7 @@ mod tests {
         let dt = 1.0 / 60.0;
 
         for map in MapId::ALL {
-            let mut game = Game::new(map, &seats, false, true, false, Some(2026));
+            let mut game = Game::new(map, &seats, false, true, Some(2026));
             game.phase = GamePhase::Playing;
 
             let n = game.players.len();
@@ -1744,7 +1722,7 @@ mod tests {
         seats[0].difficulty = Difficulty::Master;
         seats[1].difficulty = Difficulty::Easy;
 
-        let mut sd_game = Game::new(MapId::OnePassage, &seats, false, true, false, Some(77));
+        let mut sd_game = Game::new(MapId::OnePassage, &seats, false, true, Some(77));
         sd_game.phase = GamePhase::Playing;
         sd_game.time_remaining = 29.5;
         // Clear inner floor around (0, 0) so the Master bot can freely migrate inward
@@ -1774,7 +1752,7 @@ mod tests {
         let mut master_score = 0i32;
         let mut easy_score = 0i32;
         for seed in [11u32, 22, 33, 44, 55, 66] {
-            let mut game = Game::new(MapId::Standard, &seats, false, true, false, Some(seed));
+            let mut game = Game::new(MapId::Standard, &seats, false, true, Some(seed));
             game.phase = GamePhase::Playing;
             for _ in 0..3600 {
                 if game.phase != GamePhase::Playing {

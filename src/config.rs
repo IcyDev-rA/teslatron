@@ -23,7 +23,6 @@ pub const EXPLOSION_DURATION: f64 = 0.52;
 pub const INVULNERABILITY_DURATION: f64 = 2.0;
 pub const HURT_ZAP_DURATION: f64 = 0.78;
 pub const DEATH_ANIM_DURATION: f64 = 0.80;
-pub const VICTORY_RETURN_DELAY: f64 = 4.0;
 pub const BLOCK_POP_DURATION: f64 = 0.38;
 
 pub const START_BOMBS: u8 = 1;
@@ -288,8 +287,6 @@ pub struct SuitColor {
     pub hex: String,
     pub primary: [u8; 3],
     pub dark: [u8; 3],
-    pub card_bg: String,
-    pub card_border: String,
     /// [CUSTOM FEATURE] Customizable helmet face glass (visor) color & 2-tone shading ramp
     #[serde(default = "default_visor_hex")]
     pub visor_hex: String,
@@ -356,13 +353,6 @@ impl SuitColor {
             db.round().clamp(0.0, 255.0) as u8,
         ];
 
-        let card_r = ((raw[0] as f32) * 0.90).round() as u8;
-        let card_g = ((raw[1] as f32) * 0.90).round() as u8;
-        let card_b = ((raw[2] as f32) * 0.90).round() as u8;
-        let border_r = ((raw[0] as f32) * 0.48).round() as u8;
-        let border_g = ((raw[1] as f32) * 0.48).round() as u8;
-        let border_b = ((raw[2] as f32) * 0.48).round() as u8;
-
         let (visor_hex, visor_light, visor_dark) = compute_visor_ramp(visor_hex);
 
         Self {
@@ -370,12 +360,20 @@ impl SuitColor {
             hex: format!("#{:02x}{:02x}{:02x}", raw[0], raw[1], raw[2]),
             primary,
             dark,
-            card_bg: format!("#{:02x}{:02x}{:02x}", card_r, card_g, card_b),
-            card_border: format!("#{:02x}{:02x}{:02x}", border_r, border_g, border_b),
             visor_hex,
             visor_light,
             visor_dark,
         }
+    }
+
+    /// Deep shaded CSS `rgb(...)` background for Pilot Card, Lobby seats, and In-Game roster cards.
+    pub fn shaded_bg(&self, factor: f32) -> String {
+        format!(
+            "rgb({},{},{})",
+            ((self.primary[0] as f32) * factor) as u8,
+            ((self.primary[1] as f32) * factor) as u8,
+            ((self.primary[2] as f32) * factor) as u8,
+        )
     }
 
     /// Unique sprite-atlas cache key combining suit primary RGB and face glass RGB.

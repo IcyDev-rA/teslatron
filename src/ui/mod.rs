@@ -75,9 +75,6 @@ impl App {
         }
 
         let profile = UserProfile::load();
-        let host_suit = profile.suit_color();
-        atlas.ensure_robot_set(&doc, &host_suit);
-
         let sound = SoundEngine::new(profile.sound_enabled);
         let input = InputState::with_bindings(profile.controls.clone());
         let now = window.performance().map(|p| p.now()).unwrap_or(0.0);
@@ -125,15 +122,16 @@ impl App {
         if next {
             self.sound.play_ui_click();
         }
-        if let Some(btn) = self.doc.get_element_by_id("xp-sfx-btn") {
-            btn.set_inner_html(&format!(
-                "{} <span>{}</span>",
-                speaker_icon_svg(next),
-                if next { "SFX: ON" } else { "SFX: OFF" }
-            ));
-        }
         if let Some(tray_btn) = self.doc.get_element_by_id("xp-tray-sfx-btn") {
             tray_btn.set_inner_html(speaker_icon_svg(next));
+            let _ = tray_btn.set_attribute(
+                "title",
+                if next {
+                    "Volume: ON (Press M to mute)"
+                } else {
+                    "Volume: MUTED (Press M to unmute)"
+                },
+            );
         }
         if self.view == View::Settings {
             self.render_all();
@@ -143,14 +141,19 @@ impl App {
     pub(super) fn sync_pad_badge_dom(&self) {
         if let Some(el) = self.doc.get_element_by_id("xp-pad-badge") {
             let n = self.input.connected_pads.len();
-            let lbl = if n == 0 {
-                "Pad: 0".to_string()
-            } else {
-                format!("Pad: {n}")
-            };
-            el.set_text_content(Some(&lbl));
+            el.set_text_content(Some(&format!("Pad: {n}")));
             let _ = el.class_list().toggle_with_force("active", n > 0);
         }
+    }
+
+    fn is_spectating_match(&self) -> bool {
+        self.active_match
+            .as_ref()
+            .is_some_and(|g| {
+                g.phase == crate::game::GamePhase::Playing
+                    && !g.paused
+                    && g.all_humans_eliminated()
+            })
     }
 
     fn start_raf_loop(app: &Rc<RefCell<Self>>) {
@@ -194,11 +197,8 @@ impl App {
             if let Some(RebindTarget::Gamepad(slot)) = self.rebind_target.clone() {
                 if let Some((_, btn_idx)) = gp_events.captured_button {
                     if self.profile.controls.set_gamepad_button(&slot, btn_idx) {
-                        self.profile.save();
-                        self.input.set_bindings(self.profile.controls.clone());
                         self.rebind_target = None;
-                        self.sound.play_ui_click();
-                        self.render_all();
+                        self.commit_controls(true);
                         return;
                     }
                 }
@@ -244,16 +244,7 @@ impl App {
         }
 
         const FIXED_DT: f64 = 1.0 / 60.0;
-        let is_spectating = self
-            .active_match
-            .as_ref()
-            .map(|g| {
-                g.phase == crate::game::GamePhase::Playing
-                    && !g.paused
-                    && g.all_humans_eliminated()
-            })
-            .unwrap_or(false);
-        let speed_mult = if is_spectating {
+        let speed_mult = if self.is_spectating_match() {
             self.spectator_speed.clamp(1, 4) as f64
         } else {
             1.0
@@ -282,25 +273,11 @@ impl App {
         }
 
         if let Some(bar) = self.doc.get_element_by_id("spectator-bar") {
-            let show = self
-                .active_match
-                .as_ref()
-                .map(|g| {
-                    g.phase == crate::game::GamePhase::Playing
-                        && !g.paused
-                        && g.all_humans_eliminated()
-                })
-                .unwrap_or(false);
-            let _ = bar.class_list().toggle_with_force("open", show);
+            let _ = bar.class_list().toggle_with_force("open", self.is_spectating_match());
         }
 
-        let (roster_dirty, should_return_lobby) = self.dispatch_game_events(pending_events);
-        if roster_dirty {
+        if self.dispatch_game_events(pending_events) {
             self.update_match_roster_dom();
-        }
-        if should_return_lobby {
-            self.exit_match_to_lobby();
-            return;
         }
 
         if let (Some(ref game), Some(ref canvas)) = (&self.active_match, &self.match_canvas) {
@@ -310,9 +287,8 @@ impl App {
         }
     }
 
-    fn dispatch_game_events(&mut self, events: Vec<GameEvent>) -> (bool, bool) {
+    fn dispatch_game_events(&mut self, events: Vec<GameEvent>) -> bool {
         let mut roster_dirty = false;
-        let mut should_return_lobby = false;
 
         for ev in events {
             match ev {
@@ -334,7 +310,6 @@ impl App {
                     p1_won,
                     p1_eliminations,
                     p1_award,
-                    ..
                 } => {
                     self.spectator_speed = 1;
                     let delta = self.profile.record_match(
@@ -378,19 +353,16 @@ impl App {
                         let _ = el.set_attribute("style", "display: flex;");
                     }
                 }
-                GameEvent::ReturnToLobby => should_return_lobby = true,
             }
         }
-        (roster_dirty, should_return_lobby)
+        roster_dirty
     }
 
-    pub(super) fn start_match(&mut self, use_map_vote: bool) {
+    pub(super) fn start_match(&mut self) {
         if self.room.seats.len() < 2 {
             return;
         }
-        if use_map_vote {
-            self.room.resolve_match_map();
-        }
+        self.room.resolve_match_map();
         self.demo_game = None;
         self.demo_canvas = None;
         self.inline_chat_open = false;
@@ -412,7 +384,6 @@ impl App {
             duration_secs: (self.room.duration_mins as f64) * 60.0,
             is_preview_demo: false,
             sudden_death_enabled: self.room.sudden_death,
-            auto_return_lobby: self.room.auto_return_lobby,
             seed: None,
             // [CUSTOM FEATURE] Pass lobby custom rules into the match simulation
             custom_rules: self.room.custom_rules,
@@ -476,7 +447,7 @@ impl App {
             View::Lab => (
                 "Teslatron — Character Lab".to_string(),
                 "Teslatron | Character Lab",
-                "33 × 33 × 33 Face Slicer + Live RGB Suit Paint".to_string(),
+                "33 × 33 × 33 Face Slicer + Live RGB Suit & Face Glass Paint".to_string(),
                 String::new(),
             ),
             View::Manual => (
@@ -555,6 +526,11 @@ impl App {
             ROBOT_LOGO_SVG
         };
         let clock_str = now_time_string();
+        let tray_sfx_title = if sound_on {
+            "Volume: ON (Press M to mute)"
+        } else {
+            "Volume: MUTED (Press M to unmute)"
+        };
         let status_right_html = if status_right.is_empty() {
             String::new()
         } else {
@@ -590,9 +566,6 @@ impl App {
                     <div class="xp-status-right">
                       {status_right_html}
                       <button type="button" class="{pad_badge_cls}" id="xp-pad-badge" data-action="nav" data-val="settings" title="Settings &amp; Connected Controllers">{pad_badge_lbl}</button>
-                      <button type="button" class="xp-sfx-btn" id="xp-sfx-btn" data-action="toggle-sfx" title="Toggle Retro Web Audio SFX">
-                        {spk} <span>{sfx_lbl}</span>
-                      </button>
                       <span class="xp-resize-grip" aria-hidden="true">{grip_svg}</span>
                     </div>
                   </div>
@@ -612,7 +585,7 @@ impl App {
                 </button>
               </div>
               <div class="xp-tray">
-                <button type="button" class="xp-tray-sfx" id="xp-tray-sfx-btn" data-action="toggle-sfx" title="Toggle Volume">{spk}</button>
+                <button type="button" class="xp-tray-sfx" id="xp-tray-sfx-btn" data-action="toggle-sfx" title="{tray_sfx_title}">{spk}</button>
                 <span class="xp-tray-clock" id="xp-tray-clock">{clock_str}</span>
               </div>
             </div>
@@ -628,7 +601,7 @@ impl App {
             pad_badge_cls = pad_badge_cls,
             pad_badge_lbl = pad_badge_lbl,
             spk = speaker_icon_svg(sound_on),
-            sfx_lbl = if sound_on { "SFX: ON" } else { "SFX: OFF" },
+            tray_sfx_title = tray_sfx_title,
             grip_svg = XP_RESIZE_GRIP_SVG,
             start_flag = XP_START_FLAG_SVG,
             clock_str = escape_html(&clock_str),

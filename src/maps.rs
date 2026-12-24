@@ -477,6 +477,7 @@ impl MapVoteBox {
         (best, leaders)
     }
 
+    #[cfg(test)]
     pub fn resolve(&self, rng: &mut Rng) -> MapVoteOutcome {
         self.resolve_with_pool(rng, &MapId::ALL)
     }

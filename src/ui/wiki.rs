@@ -8,7 +8,10 @@
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlCanvasElement};
 
-use crate::config::{FACE_COUNT, GRID_H, GRID_W, MAX_BOMBS, MAX_RANGE, MAX_SPEED_LVL, RANK_TIERS};
+use crate::config::{
+    BOMB_FUSE, FACE_COUNT, GRID_H, GRID_W, MAX_BOMBS, MAX_LIVES, MAX_RANGE, MAX_SPEED_LVL,
+    RANK_TIERS,
+};
 use crate::maps::MapId;
 use crate::renderer::ArenaRenderer;
 
@@ -42,7 +45,6 @@ impl App {
             WikiSection::Specs => Self::wiki_specs_html(),
             WikiSection::MapsRanks => Self::wiki_maps_and_ranks_html(),
             WikiSection::Trivia => Self::wiki_trivia_html(),
-            WikiSection::Restoration => Self::wiki_restoration_html(),
         };
 
         body.set_inner_html(&format!(
@@ -111,7 +113,7 @@ impl App {
               indie studio <strong>Ninja Games</strong> (Gothenburg, Sweden) and hosted on <strong>GlobalFun</strong>
               (<code>globalfun.com</code>). Two to five pilots step into a <strong>13&times;11 high-voltage test grid</strong>,
               blast breakable blue energy cubes with timed Tesla bombs to uncover power-ups, trigger chain-reaction
-              lightning beams across corridors, and outlast every rival across <strong>3&ndash;5 hearts</strong> before
+              lightning beams across corridors, and outlast every rival across <strong>3&ndash;7 hearts</strong> before
               Sudden Death steel walls seal the arena.
             </p>
 
@@ -230,7 +232,7 @@ impl App {
               </tr>
               <tr>
                 <td><strong>Combat &amp; Rules</strong></td>
-                <td>3-heart survival (max 5), 4 authentic power-ups (<em>Bomb</em>, <em>Lightning</em>, <em>Boot</em>, <em>Heart</em>), 4-way chain-detonating electric beams, <strong>20:00 Classic</strong> timer, Sudden Death spiral walls, and the preserved <strong>Half-Tile Block Walk Glitch</strong>.</td>
+                <td>3-heart survival (max 7), 4 authentic power-ups (<em>Bomb</em>, <em>Lightning</em>, <em>Boot</em>, <em>Heart</em>), 4-way chain-detonating electric beams, <strong>20:00 Classic</strong> timer, Sudden Death spiral walls, and the preserved <strong>Half-Tile Block Walk Glitch</strong>.</td>
                 <td>Optional toggleable Lobby mutators: <strong>Bomb Kick</strong> (slide bombs down corridors), <strong>2&times; Hyper Loot</strong>, <strong>Mega Start</strong> (3B/4R/3S), <strong>4:00 Arcade</strong> timer, Sudden Death klaxon/banner, and <strong>Spectator Fast-Forward</strong> (<code>1&times;/2&times;/4&times;</code>).</td>
               </tr>
               <tr>
@@ -251,7 +253,7 @@ impl App {
               <tr>
                 <td><strong>Visuals, UI &amp; Audio</strong></td>
                 <td>Lossless original sprites, <code>33&times;33&times;33</code> (35,937) face slicer, RGB suit painting, exact <code>#6a877e</code> sage Java Applet arena, and 1:1 <strong>Windows XP Luna Blue</strong> window chrome.</td>
-                <td>Reimagined Title Screen with live <strong>Hall of Fame Ladder</strong> &amp; attract demo, Match Lobby, Character Lab, <strong>Settings &amp; Controls</strong>, responsive scaling, bottom <strong>Windows XP Taskbar</strong>, synthesized retro Web Audio SFX, and this <strong>Internal Wiki</strong>.</td>
+                <td>Custom <strong>Suit Face Glass</strong> tinting, reimagined Title Screen with live <strong>Hall of Fame Ladder</strong> &amp; attract demo, Match Lobby, Character Lab, <strong>Settings &amp; Controls</strong>, responsive scaling, bottom <strong>Windows XP Taskbar</strong>, synthesized retro Web Audio SFX, and this <strong>Internal Wiki</strong>.</td>
               </tr>
             </tbody>
           </table>
@@ -270,7 +272,7 @@ impl App {
     fn wiki_creators_html() -> String {
         r##"
         <div class="wiki-prose">
-          <h3>Original Creators &amp; Studio Credits</h3>
+          <h3>Original Creators, Studio Credits &amp; License</h3>
           <p>
             Every pixel of Teslatron&rsquo;s charm traces back to its original Swedish creators and the early-2000s
             indie browser-game community in Gothenburg. This restoration exists purely as a non-profit tribute to their work.
@@ -346,6 +348,13 @@ impl App {
               </p>
             </div>
           </div>
+
+          <div class="wiki-callout">
+            <strong>Non-Profit Preservation &amp; License:</strong> Original project source code is licensed under the
+            <strong>MIT License</strong>. Original Teslatron sprites and logos remain the property of their original
+            creators (<strong>Ninja Games</strong> — Maciek Drejak &amp; Jesper &ldquo;Duffe&rdquo; Skoog) and are
+            preserved here strictly for non-profit nostalgia and web-gaming history.
+          </div>
         </div>
         "##
         .to_string()
@@ -373,11 +382,11 @@ impl App {
               </tr>
               <tr>
                 <td><strong>Survival &amp; Lives</strong></td>
-                <td>Each player starts with <strong>3 Hearts</strong> (expandable up to <strong>7 Hearts</strong>). Taking blast damage shocks your robot with electric arcs, grants brief crackling invulnerability, and triggers the classic shrinking red heart pop over the arena.</td>
+                <td>Each player starts with <strong>3 Hearts</strong> (expandable up to <strong>{max_l} Hearts</strong>). Taking blast damage shocks your robot with electric arcs, grants brief crackling invulnerability, and triggers the classic shrinking red heart pop over the arena.</td>
               </tr>
               <tr>
                 <td><strong>Electric Tesla Bombs</strong></td>
-                <td>2.25-second pulsing fuse before detonating in a 4-way high-voltage cross. Blasts stop at steel walls, shatter blue energy blocks (dropping power-ups), and instantaneously <strong>chain-detonate</strong> any bomb caught in the beam.</td>
+                <td>{fuse:.1}-second pulsing fuse before detonating in a 4-way high-voltage cross. Blasts stop at steel walls, shatter blue energy blocks (dropping power-ups), and instantaneously <strong>chain-detonate</strong> any bomb caught in the beam.</td>
               </tr>
               <tr>
                 <td><strong>4 Authentic Power-Ups</strong></td>
@@ -385,7 +394,7 @@ impl App {
                   <strong>Extra Bomb</strong> (up to {max_b} simultaneous bombs) &middot;
                   <strong>Lightning</strong> (blast radius up to {max_r} tiles) &middot;
                   <strong>Speed Boot</strong> (movement tier up to {max_s}) &middot;
-                  <strong>Extra Heart</strong> (+1 life, max 5).
+                  <strong>Extra Heart</strong> (+1 life, max {max_l}).
                 </td>
               </tr>
               <tr>
@@ -413,34 +422,31 @@ impl App {
         "##,
             gw = GRID_W,
             gh = GRID_H,
+            fuse = BOMB_FUSE,
             max_b = MAX_BOMBS,
             max_r = MAX_RANGE,
             max_s = MAX_SPEED_LVL,
+            max_l = MAX_LIVES,
             fc = FACE_COUNT,
             combos = face_combos,
         )
     }
 
     fn wiki_maps_and_ranks_html() -> String {
-        let mut classic_cards = String::new();
-        for m in MapId::CLASSIC {
-            classic_cards.push_str(&format!(
-                r##"<div class="wiki-map-card"><canvas id="wiki-map-{slug}" width="130" height="110" class="wiki-map-canvas"></canvas><div><strong>{name}</strong></div><div class="wiki-map-desc">{desc}</div></div>"##,
-                slug = m.slug(),
-                name = escape_html(m.name()),
-                desc = escape_html(m.description()),
-            ));
-        }
-
-        let mut modern_cards = String::new();
-        for m in MapId::MODERN {
-            modern_cards.push_str(&format!(
-                r##"<div class="wiki-map-card"><canvas id="wiki-map-{slug}" width="130" height="110" class="wiki-map-canvas"></canvas><div><strong>{name}</strong></div><div class="wiki-map-desc">{desc}</div></div>"##,
-                slug = m.slug(),
-                name = escape_html(m.name()),
-                desc = escape_html(m.description()),
-            ));
-        }
+        let render_cards = |maps: &[MapId]| -> String {
+            maps.iter()
+                .map(|m| {
+                    format!(
+                        r##"<div class="wiki-map-card"><canvas id="wiki-map-{slug}" width="130" height="110" class="wiki-map-canvas"></canvas><div><strong>{name}</strong></div><div class="wiki-map-desc">{desc}</div></div>"##,
+                        slug = m.slug(),
+                        name = escape_html(m.name()),
+                        desc = escape_html(m.description()),
+                    )
+                })
+                .collect()
+        };
+        let classic_cards = render_cards(&MapId::CLASSIC);
+        let modern_cards = render_cards(&MapId::MODERN);
 
         let mut ranks_rows = String::new();
         for tier in RANK_TIERS {
@@ -526,46 +532,6 @@ impl App {
               across the 13&times;11 arena before they could react.
             </li>
           </ul>
-        </div>
-        "##
-        .to_string()
-    }
-
-    fn wiki_restoration_html() -> String {
-        r##"
-        <div class="wiki-prose">
-          <h3>About This Restoration</h3>
-          <p>
-            This non-profit preservation project (<code>IcyDev-rA/teslatron</code>) rebuilds Teslatron from the ground
-            up so the classic Ninja Games arena bomber runs smoothly in any modern browser with zero plugins required.
-          </p>
-
-          <table class="wiki-table">
-            <thead>
-              <tr><th>Category</th><th>Classic 2002 Core vs. Custom Restoration Extensions</th></tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>Classic Core</strong></td>
-                <td>Exact 13&times;11 grid, 4 original 2002 maps, authentic pixel sprite sheets, 35,937 face combos, RGB suit painting, 3-heart survival, 4 power-ups, <code>ENTER</code> speech bubbles, half-tile block glitch, 20:00 Classic timer, and 1:1 Windows XP Luna Blue Java Applet window chrome.</td>
-              </tr>
-              <tr>
-                <td><strong>Custom Additions<br/><span class="custom-tag">CUSTOM</span></strong></td>
-                <td>Clearly separated and tagged <code>[CUSTOM FEATURE]</code>: optional Lobby mutators (<strong>Bomb Kick</strong>, <strong>2&times; Hyper Loot</strong>, <strong>Mega Start</strong>, <strong>Arcade Callouts / Bot Banter / Quick Taunts 1&ndash;4 / Post-Match Awards</strong>), 4 Modern arenas, 4-level tactical BFS Bot AI (<em>Easy</em> to <em>Master</em>), Lobby map voting, universal browser <strong>Gamepad API</strong> support, customizable hotkeys in <strong>Settings</strong>, and this internal Wiki.</td>
-              </tr>
-              <tr>
-                <td><strong>Pure 2002 Mode</strong></td>
-                <td>Click <strong>Pure 2002</strong> in the Match Lobby to disable all gameplay mutators and restrict random/bot map voting strictly to the 4 original 2002 Ninja Games maps.</td>
-              </tr>
-            </tbody>
-          </table>
-
-          <div class="wiki-callout">
-            <strong>Non-Profit Preservation Notice:</strong> Original project source code is open-source under the MIT
-            License. Original Teslatron sprites and logos remain the property of their original creators
-            (<strong>Ninja Games</strong> — Maciek Drejak &amp; Jesper &ldquo;Duffe&rdquo; Skoog). This project is
-            strictly non-profit and built for nostalgia and web-gaming history preservation.
-          </div>
         </div>
         "##
         .to_string()

@@ -39,7 +39,6 @@ pub enum WikiSection {
     Specs,
     MapsRanks,
     Trivia,
-    Restoration,
 }
 
 impl WikiSection {
@@ -50,7 +49,6 @@ impl WikiSection {
             "specs" => Self::Specs,
             "maps" => Self::MapsRanks,
             "trivia" => Self::Trivia,
-            "restoration" => Self::Restoration,
             _ => Self::Overview,
         }
     }
@@ -63,7 +61,6 @@ impl WikiSection {
             Self::Specs => "specs",
             Self::MapsRanks => "maps",
             Self::Trivia => "trivia",
-            Self::Restoration => "restoration",
         }
     }
 
@@ -71,22 +68,20 @@ impl WikiSection {
         match self {
             Self::Overview => "Story, Premise & History",
             Self::ClassicVsModern => "Classic vs. Modern",
-            Self::Creators => "Creators & Credits",
+            Self::Creators => "Creators, Credits & License",
             Self::Specs => "Mechanics & Art Specs",
             Self::MapsRanks => "Arenas & Ranks",
             Self::Trivia => "Glitches & Lore",
-            Self::Restoration => "Architecture & License",
         }
     }
 
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::Overview,
         Self::ClassicVsModern,
         Self::Creators,
         Self::Specs,
         Self::MapsRanks,
         Self::Trivia,
-        Self::Restoration,
     ];
 }
 
@@ -113,7 +108,6 @@ pub struct RosterItemDom {
 
 /// Encapsulated Match Lobby state, seat management, and map voting ballot box.
 pub struct RoomState {
-    pub name: String,
     pub map_id: MapId,
     pub map_votes: MapVoteBox,
     pub active_voter_seat_id: u32,
@@ -121,7 +115,6 @@ pub struct RoomState {
     pub difficulty: Difficulty,
     pub duration_mins: u32, // 4 (Arcade) or 20 (Classic 2000s applet)
     pub sudden_death: bool,
-    pub auto_return_lobby: bool,
     /// [CUSTOM FEATURE] Toggleable custom mutators (Bomb Kick, Hyper Loot, Mega Start, Arcade Polish).
     pub custom_rules: CustomRules,
     pub seats: Vec<SeatConfig>,
@@ -148,7 +141,6 @@ impl RoomState {
             face: profile.face,
         };
         let mut room = Self {
-            name: format!("{}'s Arena", profile.name),
             map_id: MapId::Standard,
             map_votes: MapVoteBox::new(),
             active_voter_seat_id: 1,
@@ -156,7 +148,6 @@ impl RoomState {
             difficulty: Difficulty::Normal,
             duration_mins: 4,
             sudden_death: true,
-            auto_return_lobby: false,
             custom_rules: CustomRules::default(),
             seats: vec![host],
             chat: vec![ChatMessage {
@@ -172,6 +163,18 @@ impl RoomState {
             room.add_bot_with_difficulty(diff, atlas, doc);
         }
         room
+    }
+
+    pub fn is_pure_classic(&self) -> bool {
+        self.custom_rules == CustomRules::pure_classic()
+    }
+
+    pub fn vote_map_pool(&self) -> &'static [MapId] {
+        if self.is_pure_classic() {
+            &MapId::CLASSIC
+        } else {
+            &MapId::ALL
+        }
     }
 
     pub fn next_free_suit(&self) -> SuitColor {
@@ -411,11 +414,7 @@ impl RoomState {
 
     pub fn bots_cast_votes(&mut self) {
         let mut rng = Rng::from_entropy();
-        let pool: &[MapId] = if self.custom_rules == CustomRules::pure_classic() {
-            &MapId::CLASSIC
-        } else {
-            &MapId::ALL
-        };
+        let pool = self.vote_map_pool();
         let mut voted_count = 0usize;
         for seat in &self.seats {
             if seat.is_bot {
@@ -443,12 +442,7 @@ impl RoomState {
     pub fn resolve_match_map(&mut self) -> MapVoteOutcome {
         self.sync_vote_seats();
         let mut rng = Rng::from_entropy();
-        let pool: &[MapId] = if self.custom_rules == CustomRules::pure_classic() {
-            &MapId::CLASSIC
-        } else {
-            &MapId::ALL
-        };
-        let outcome = self.map_votes.resolve_with_pool(&mut rng, pool);
+        let outcome = self.map_votes.resolve_with_pool(&mut rng, self.vote_map_pool());
         self.map_id = outcome.map_id();
         let era_tag = if self.map_id.is_custom() {
             " [Modern]"

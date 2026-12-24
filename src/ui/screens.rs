@@ -16,7 +16,74 @@ use super::dom::{draw_canvas_centered, draw_canvas_fit, escape_html};
 use super::state::{LabDraft, RebindTarget, RosterItemDom};
 use super::App;
 
+struct HofEntry {
+    name: String,
+    rating: i32,
+    wins: u32,
+    kos: u32,
+    suit_hex: String,
+    face: FaceConfig,
+    is_you: bool,
+}
+
+fn hof_pos_class(pos: usize) -> &'static str {
+    match pos {
+        1 => "title-hof-pos gold",
+        2 => "title-hof-pos silver",
+        3 => "title-hof-pos bronze",
+        _ => "title-hof-pos",
+    }
+}
+
+fn format_p1_move_keys(b: &crate::input::ControlBindings) -> String {
+    if b.p1.up == "ArrowUp"
+        && b.p1.down == "ArrowDown"
+        && b.p1.left == "ArrowLeft"
+        && b.p1.right == "ArrowRight"
+    {
+        "Arrows / WASD".to_string()
+    } else {
+        format!(
+            "{}/{}/{}/{}",
+            format_key_code(&b.p1.up),
+            format_key_code(&b.p1.down),
+            format_key_code(&b.p1.left),
+            format_key_code(&b.p1.right),
+        )
+    }
+}
+
 impl App {
+    fn ranked_hof_entries(&self) -> Vec<HofEntry> {
+        let mut rows: Vec<HofEntry> = CLASSIC_LEGENDS
+            .iter()
+            .map(|l| HofEntry {
+                name: l.name.to_string(),
+                rating: l.rating,
+                wins: l.wins,
+                kos: l.kos,
+                suit_hex: l.suit_hex.to_string(),
+                face: FaceConfig {
+                    top: l.face.0,
+                    mid: l.face.1,
+                    bot: l.face.2,
+                },
+                is_you: false,
+            })
+            .collect();
+        rows.push(HofEntry {
+            name: self.profile.name.clone(),
+            rating: self.profile.stats.rating,
+            wins: self.profile.stats.wins,
+            kos: self.profile.stats.eliminations,
+            suit_hex: self.profile.suit_hex.clone(),
+            face: self.profile.face,
+            is_you: true,
+        });
+        rows.sort_by(|a, b| b.rating.cmp(&a.rating).then(b.wins.cmp(&a.wins)));
+        rows
+    }
+
     // -------------------------------------------------------------------------
     // SCREEN 1: AUTHENTIC 2000s JAVA APPLET TITLE SCREEN
     // -------------------------------------------------------------------------
@@ -28,12 +95,7 @@ impl App {
         let kos = self.profile.stats.eliminations;
         let tier = get_rank_tier(rating);
         let next_tier = next_rank_tier(rating);
-        let dark_bg = format!(
-            "rgb({},{},{})",
-            ((suit.primary[0] as f32) * 0.62) as u8,
-            ((suit.primary[1] as f32) * 0.62) as u8,
-            ((suit.primary[2] as f32) * 0.62) as u8,
-        );
+        let dark_bg = suit.shaded_bg(0.62);
         let pad_count = self.input.connected_pads.len();
         let pad_hint = if pad_count > 0 {
             format!(" · {pad_count} Gamepad{} Ready", if pad_count == 1 { "" } else { "s" })
@@ -41,55 +103,15 @@ impl App {
             String::new()
         };
         let b = &self.profile.controls;
-        let move_summary = if b.p1.up == "ArrowUp"
-            && b.p1.down == "ArrowDown"
-            && b.p1.left == "ArrowLeft"
-            && b.p1.right == "ArrowRight"
-        {
-            "Arrows / WASD".to_string()
-        } else {
-            format!(
-                "{}/{}/{}/{}",
-                format_key_code(&b.p1.up),
-                format_key_code(&b.p1.down),
-                format_key_code(&b.p1.left),
-                format_key_code(&b.p1.right),
-            )
-        };
         let controls_summary = format!(
-            "{move_summary}: Move | {}: Bomb | {}: Chat | {}: Pause{pad_hint}",
+            "{}: Move | {}: Bomb | {}: Chat | {}: Pause{pad_hint}",
+            format_p1_move_keys(b),
             format_key_code(&b.p1.bomb),
             format_key_code(&b.chat),
             format_key_code(&b.pause),
         );
 
-        // Live Hall of Fame Ladder sorted by Arena Rating (Classic Legends + You)
-        struct TitleHofRow {
-            name: String,
-            rating: i32,
-            wins: u32,
-            suit_hex: String,
-            is_you: bool,
-        }
-        let mut hof_rows: Vec<TitleHofRow> = CLASSIC_LEGENDS
-            .iter()
-            .map(|l| TitleHofRow {
-                name: l.name.to_string(),
-                rating: l.rating,
-                wins: l.wins,
-                suit_hex: l.suit_hex.to_string(),
-                is_you: false,
-            })
-            .collect();
-        hof_rows.push(TitleHofRow {
-            name: self.profile.name.clone(),
-            rating,
-            wins,
-            suit_hex: self.profile.suit_hex.clone(),
-            is_you: true,
-        });
-        hof_rows.sort_by(|a, b| b.rating.cmp(&a.rating).then(b.wins.cmp(&a.wins)));
-
+        let hof_rows = self.ranked_hof_entries();
         let mut hof_rows_html = String::new();
         let mut your_pos = hof_rows.len();
         for (idx, r) in hof_rows.iter().enumerate() {
@@ -99,12 +121,7 @@ impl App {
             }
             let r_tier = get_rank_tier(r.rating);
             let row_cls = if r.is_you { "title-hof-row you" } else { "title-hof-row" };
-            let pos_cls = match pos {
-                1 => "title-hof-pos gold",
-                2 => "title-hof-pos silver",
-                3 => "title-hof-pos bronze",
-                _ => "title-hof-pos",
-            };
+            let pos_cls = hof_pos_class(pos);
             let you_tag = if r.is_you {
                 r#" <span class="title-hof-you-tag">YOU</span>"#
             } else {
@@ -272,7 +289,7 @@ impl App {
 
               <div class="title-controls-bar">
                 <span><strong>Controls:</strong> {controls_summary}</span>
-                <span>Target: <strong>Tesla God</strong> (2250+ pts)</span>
+                <span>Press <strong>M</strong> to mute · <strong>1–4</strong> Quick Taunts</span>
               </div>
             </div>
             "##,
@@ -335,12 +352,7 @@ impl App {
         let mut seats_html = String::new();
         for i in 0..self.room.max_players {
             if let Some(seat) = self.room.seats.get(i) {
-                let dark_bg = format!(
-                    "rgb({},{},{})",
-                    ((seat.suit.primary[0] as f32) * 0.58) as u8,
-                    ((seat.suit.primary[1] as f32) * 0.58) as u8,
-                    ((seat.suit.primary[2] as f32) * 0.58) as u8,
-                );
+                let dark_bg = seat.suit.shaded_bg(0.58);
                 let base_role = if seat.is_host {
                     if has_p2 {
                         "You · Host (Arrows + Space)"
@@ -509,7 +521,7 @@ impl App {
         };
 
         let vote_head_sub = if total_votes == 0 {
-            if self.room.custom_rules == crate::custom::CustomRules::pure_classic() {
+            if self.room.is_pure_classic() {
                 "No votes = Random Classic map".to_string()
             } else {
                 "No votes = Random map (all 8)".to_string()
@@ -930,7 +942,23 @@ impl App {
     // SCREEN 4: HOW TO PLAY MANUAL
     // -------------------------------------------------------------------------
     pub(super) fn render_manual_screen(&self, body: &Element) {
-        body.set_inner_html(
+        let cb = &self.profile.controls;
+        let p1_move = format_p1_move_keys(cb);
+        let p1_bomb = format_key_code(&cb.p1.bomb);
+        let k_chat = format_key_code(&cb.chat);
+        let k_pause = format_key_code(&cb.pause);
+        let k_mute = format_key_code(&cb.mute);
+        let p2_move = format!(
+            "{}/{}/{}/{}",
+            format_key_code(&cb.p2.up),
+            format_key_code(&cb.p2.down),
+            format_key_code(&cb.p2.left),
+            format_key_code(&cb.p2.right),
+        );
+        let p2_bomb = format_key_code(&cb.p2.bomb);
+        let gp_bomb = format_gamepad_button(cb.gamepad.bomb_btn);
+
+        body.set_inner_html(&format!(
             r##"
             <div class="applet-subscreen">
               <div class="applet-toolbar">
@@ -943,31 +971,31 @@ impl App {
 
               <div class="manual-grid">
                 <div class="applet-panel">
-                  <div class="applet-panel-head"><span>Controls</span><span class="head-sub">Customizable in Settings</span></div>
+                  <div class="applet-panel-head"><span>Controls</span><span class="head-sub">Live bindings · edit in Settings</span></div>
                   <div class="applet-panel-body" style="display:flex; flex-direction:column;">
                     <div class="manual-ctrl-row">
                       <strong>Move Robot (Solo)</strong>
-                      <span><span class="keycap">↑←↓→</span> / <span class="keycap">WASD</span></span>
+                      <span class="keycap">{p1_move}</span>
                     </div>
                     <div class="manual-ctrl-row">
                       <strong>Plant Tesla Bomb (P1)</strong>
-                      <span class="keycap" style="min-width:86px;">Space</span>
+                      <span class="keycap" style="min-width:86px;">{p1_bomb}</span>
                     </div>
                     <div class="manual-ctrl-row">
                       <strong>In-Game Speech Bubble</strong>
-                      <span class="keycap" style="min-width:86px;">Enter</span>
+                      <span class="keycap" style="min-width:86px;">{k_chat}</span>
                     </div>
                     <div class="manual-ctrl-row">
                       <strong>Pause / Mute SFX</strong>
-                      <span><span class="keycap">P</span> <span class="keycap">Esc</span> / <span class="keycap">M</span></span>
+                      <span><span class="keycap">{k_pause}</span> <span class="keycap">Esc</span> / <span class="keycap">{k_mute}</span></span>
                     </div>
                     <div class="manual-ctrl-row">
                       <strong>Local Player 2 (when added)</strong>
-                      <span><span class="keycap">WASD</span> + <span class="keycap">Shift</span></span>
+                      <span><span class="keycap">{p2_move}</span> + <span class="keycap">{p2_bomb}</span></span>
                     </div>
                     <div class="manual-ctrl-row">
                       <strong>Controllers (Any Gamepad)</strong>
-                      <span><span class="keycap">D-Pad / Stick</span> + <span class="keycap">A</span></span>
+                      <span><span class="keycap">D-Pad / Stick</span> + <span class="keycap">{gp_bomb}</span></span>
                     </div>
                   </div>
                 </div>
@@ -1014,7 +1042,15 @@ impl App {
               </div>
             </div>
             "##,
-        );
+            p1_move = escape_html(&p1_move),
+            p1_bomb = escape_html(&p1_bomb),
+            k_chat = escape_html(&k_chat),
+            k_pause = escape_html(&k_pause),
+            k_mute = escape_html(&k_mute),
+            p2_move = escape_html(&p2_move),
+            p2_bomb = escape_html(&p2_bomb),
+            gp_bomb = escape_html(&gp_bomb),
+        ));
 
         if let Ok(nodes) = body.query_selector_all(".manual-pu") {
             for i in 0..nodes.length() {
@@ -1038,56 +1074,14 @@ impl App {
         let s = &self.profile.stats;
         let cur_tier = get_rank_tier(s.rating);
         let next_tier = next_rank_tier(s.rating);
-
-        struct BoardRow {
-            name: String,
-            rating: i32,
-            wins: u32,
-            kos: u32,
-            suit_hex: String,
-            face: FaceConfig,
-            is_you: bool,
-        }
-
-        let mut rows: Vec<BoardRow> = CLASSIC_LEGENDS
-            .iter()
-            .map(|l| BoardRow {
-                name: l.name.to_string(),
-                rating: l.rating,
-                wins: l.wins,
-                kos: l.kos,
-                suit_hex: l.suit_hex.to_string(),
-                face: FaceConfig {
-                    top: l.face.0,
-                    mid: l.face.1,
-                    bot: l.face.2,
-                },
-                is_you: false,
-            })
-            .collect();
-
-        rows.push(BoardRow {
-            name: self.profile.name.clone(),
-            rating: s.rating,
-            wins: s.wins,
-            kos: s.eliminations,
-            suit_hex: self.profile.suit_hex.clone(),
-            face: self.profile.face,
-            is_you: true,
-        });
-        rows.sort_by(|a, b| b.rating.cmp(&a.rating).then(b.wins.cmp(&a.wins)));
+        let rows = self.ranked_hof_entries();
 
         let mut rows_html = String::new();
         for (idx, r) in rows.iter().enumerate() {
             let pos = idx + 1;
             let tier = get_rank_tier(r.rating);
             let cls = if r.is_you { "hof-row-you" } else { "" };
-            let pos_cls = match pos {
-                1 => "title-hof-pos gold",
-                2 => "title-hof-pos silver",
-                3 => "title-hof-pos bronze",
-                _ => "title-hof-pos",
-            };
+            let pos_cls = hof_pos_class(pos);
             let badge = if r.is_you {
                 r#" <span style="color:var(--action-red); font-size:10px;">(YOU)</span>"#
             } else {
@@ -1201,10 +1195,10 @@ impl App {
                   </div>
 
                   <div class="applet-panel">
-                    <div class="applet-panel-head"><span>Ninja Games History (1999)</span></div>
-                    <div class="applet-panel-body" style="font-size:11.5px; line-height:1.45; color:#2b2923;">
-                      Created in Gothenburg, Sweden by <strong>Maciek Drejak</strong> &amp; <strong>Jesper “Duffe” Skoog</strong>
-                      for Aftonbladet, Blip.se, and GlobalFun — faithfully restored for modern browsers.
+                    <div class="applet-panel-head"><span>History &amp; Creator Archive</span></div>
+                    <div class="applet-panel-body" style="display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11.5px; color:#2b2923;">
+                      <span>Read the full Ninja Games &amp; GlobalFun story, glitches, and creator credits.</span>
+                      <button type="button" class="btn-mini" data-action="nav" data-val="wiki" style="flex-shrink:0; white-space:nowrap;">Open Wiki &raquo;</button>
                     </div>
                   </div>
                 </div>
@@ -1311,13 +1305,7 @@ impl App {
             let card = self.doc.create_element("div").unwrap();
             card.set_class_name("classic-roster-card");
             // Deep rich suit fill matching the original Java Applet screenshot (posion blue / 3DU4RDO crimson)
-            let dark_bg = format!(
-                "rgb({},{},{})",
-                ((p.suit.primary[0] as f32) * 0.62) as u8,
-                ((p.suit.primary[1] as f32) * 0.62) as u8,
-                ((p.suit.primary[2] as f32) * 0.62) as u8,
-            );
-            let _ = card.set_attribute("style", &format!("background:{dark_bg};"));
+            let _ = card.set_attribute("style", &format!("background:{};", p.suit.shaded_bg(0.62)));
 
             let make_meter = |key: &str| -> String {
                 let mut segs = String::new();

@@ -546,13 +546,13 @@ impl<'a> BotPlanner<'a> {
         // If all bombs are currently deployed and no safe power-ups are available,
         // wait calmly in cover (Master bots step out of dead-end 1-exit corners if safe).
         if bot.active_bombs >= bot.max_bombs {
-            if profile.prefer_high_mobility && self.safe_exit_count(bot, sx, sy, profile) <= 1 {
+            if profile.prefer_high_mobility && self.safe_exit_count(bot.id, sx, sy, None, profile) <= 1 {
                 if let Some((dir, goal)) =
                     self.bfs_to_goal(bot, (sx, sy), false, ai.last_dir, profile, |x, y, dist| {
                         dist > 0
                             && dist <= 3
                             && !self.effective_danger(x, y, profile).is_finite()
-                            && self.safe_exit_count(bot, x, y, profile) >= 2
+                            && self.safe_exit_count(bot.id, x, y, None, profile) >= 2
                     })
                 {
                     return (Some(dir), Some(goal), false);
@@ -631,25 +631,12 @@ impl<'a> BotPlanner<'a> {
         (None, None, false)
     }
 
-    fn safe_exit_count(&self, bot: &Player, x: i32, y: i32, profile: BotProfile) -> usize {
-        let mut count = 0;
-        for d in Direction::ALL {
-            let (dx, dy) = d.delta();
-            let nx = x + dx;
-            let ny = y + dy;
-            if self.can_step(nx, ny, bot.id) && !self.effective_danger(nx, ny, profile).is_finite() {
-                count += 1;
-            }
-        }
-        count
-    }
-
-    fn safe_exit_count_with_grid(
+    fn safe_exit_count(
         &self,
         bot_id: u32,
         x: i32,
         y: i32,
-        hyp_danger: &[[f64; GRID_W]; GRID_H],
+        extra_danger: Option<&[[f64; GRID_W]; GRID_H]>,
         profile: BotProfile,
     ) -> usize {
         let mut count = 0;
@@ -658,7 +645,7 @@ impl<'a> BotPlanner<'a> {
             let nx = x + dx;
             let ny = y + dy;
             if self.can_step(nx, ny, bot_id)
-                && !hyp_danger[ny as usize][nx as usize].is_finite()
+                && !extra_danger.is_some_and(|g| g[ny as usize][nx as usize].is_finite())
                 && !self.effective_danger(nx, ny, profile).is_finite()
             {
                 count += 1;
@@ -1144,7 +1131,7 @@ impl<'a> BotPlanner<'a> {
                 let is_better_delay = t > danger_here + 0.45;
                 if is_safe || is_better_delay {
                     if let Some(d) = first_dir {
-                        let exits = self.safe_exit_count(bot, cx, cy, profile) as f64;
+                        let exits = self.safe_exit_count(bot.id, cx, cy, None, profile) as f64;
                         let center_dist = ((cx - 6).abs() + (cy - 5).abs()) as f64;
                         let mut score = if is_safe { 100.0 } else { 20.0 + t * 10.0 };
                         score += exits * 11.0 - (dist as f64) * 7.5 - center_dist * 0.9;
@@ -1228,7 +1215,7 @@ impl<'a> BotPlanner<'a> {
                 if !profile.prefer_high_mobility {
                     return Some((first_dir, (cx, cy)));
                 }
-                let exits = self.safe_exit_count_with_grid(bot.id, cx, cy, &hyp_danger, profile) as f64;
+                let exits = self.safe_exit_count(bot.id, cx, cy, Some(&hyp_danger), profile) as f64;
                 let center_dist = ((cx - 6).abs() + (cy - 5).abs()) as f64;
                 let score = exits * 12.0 - (dist as f64) * 4.5 - center_dist * 0.8;
                 if best.is_none_or(|(bs, _, _)| score > bs) {

@@ -556,16 +556,7 @@ impl<'a> ArenaRenderer<'a> {
         } else if game.sudden_death.banner_timer > 0.0 && game.phase == GamePhase::Playing {
             self.draw_center_banner("SUDDEN DEATH!", Some("walls are closing in!"), false);
         } else if game.phase == GamePhase::Finished {
-            let sec = (game.return_timer.ceil() as i32).max(0);
-            let sub = if game.auto_return_lobby {
-                format!(
-                    "returning to lobby in {sec} second{}",
-                    if sec == 1 { "" } else { "s" }
-                )
-            } else {
-                "click Rematch to play again".to_string()
-            };
-            self.draw_center_banner(&game.winner_message, Some(&sub), false);
+            self.draw_center_banner(&game.winner_message, Some("click Rematch to play again"), false);
         }
     }
 

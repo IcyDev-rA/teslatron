@@ -2,8 +2,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use wasm_bindgen::closure::Closure;
+use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::JsCast;
-use web_sys::{Document, Element, Event, HtmlInputElement, KeyboardEvent, MouseEvent, Window};
+use web_sys::{
+    Document, Element, Event, EventTarget, HtmlInputElement, KeyboardEvent, MouseEvent, Window,
+};
 
 use crate::config::{Difficulty, FaceConfig};
 use crate::custom::quick_taunt_by_index;
@@ -15,6 +18,21 @@ use super::dom::is_typing_target;
 use super::state::{LabDraft, RebindTarget, View, WikiSection};
 use super::App;
 
+fn listen<E, F>(target: &EventTarget, event: &str, app: &Rc<RefCell<App>>, mut f: F)
+where
+    E: FromWasmAbi + 'static,
+    F: FnMut(&mut App, E) + 'static,
+{
+    let app_ref = Rc::clone(app);
+    let cb = Closure::<dyn FnMut(E)>::new(move |ev: E| {
+        if let Ok(mut st) = app_ref.try_borrow_mut() {
+            f(&mut st, ev);
+        }
+    });
+    let _ = target.add_event_listener_with_callback(event, cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
 impl App {
     pub(super) fn attach_listeners(
         app: &Rc<RefCell<Self>>,
@@ -22,93 +40,43 @@ impl App {
         doc: &Document,
         root: &Element,
     ) {
-        {
-            let app_ref = Rc::clone(app);
-            let cb = Closure::<dyn FnMut(MouseEvent)>::new(move |ev: MouseEvent| {
-                if let Ok(mut st) = app_ref.try_borrow_mut() {
-                    st.handle_click(&ev);
-                }
-            });
-            let _ = doc.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-            cb.forget();
-        }
-        {
-            let app_ref = Rc::clone(app);
-            let cb = Closure::<dyn FnMut(Event)>::new(move |ev: Event| {
-                if let Ok(mut st) = app_ref.try_borrow_mut() {
-                    st.handle_input(&ev);
-                }
-            });
-            let _ = root.add_event_listener_with_callback("input", cb.as_ref().unchecked_ref());
-            cb.forget();
-        }
-        {
-            let app_ref = Rc::clone(app);
-            let cb = Closure::<dyn FnMut(Event)>::new(move |ev: Event| {
-                if let Ok(mut st) = app_ref.try_borrow_mut() {
-                    st.handle_change(&ev);
-                }
-            });
-            let _ = root.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref());
-            cb.forget();
-        }
-        {
-            let app_ref = Rc::clone(app);
-            let cb = Closure::<dyn FnMut(Event)>::new(move |ev: Event| {
-                if let Ok(mut st) = app_ref.try_borrow_mut() {
-                    st.handle_submit(&ev);
-                }
-            });
-            let _ = root.add_event_listener_with_callback("submit", cb.as_ref().unchecked_ref());
-            cb.forget();
-        }
-        {
-            let app_ref = Rc::clone(app);
-            let cb = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
-                if let Ok(mut st) = app_ref.try_borrow_mut() {
-                    st.handle_key_down(&ev);
-                }
-            });
-            let _ = window.add_event_listener_with_callback("keydown", cb.as_ref().unchecked_ref());
-            cb.forget();
-        }
-        {
-            let app_ref = Rc::clone(app);
-            let cb = Closure::<dyn FnMut(KeyboardEvent)>::new(move |ev: KeyboardEvent| {
-                if let Ok(mut st) = app_ref.try_borrow_mut() {
-                    st.input.on_key_up(&ev.code());
-                }
-            });
-            let _ = window.add_event_listener_with_callback("keyup", cb.as_ref().unchecked_ref());
-            cb.forget();
-        }
-        {
-            let app_ref = Rc::clone(app);
-            let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-                if let Ok(mut st) = app_ref.try_borrow_mut() {
-                    st.input.clear();
-                }
-            });
-            let _ = window.add_event_listener_with_callback("blur", cb.as_ref().unchecked_ref());
-            cb.forget();
-        }
+        listen(doc, "click", app, |st, ev: MouseEvent| st.handle_click(&ev));
+        listen(root, "input", app, |st, ev: Event| st.handle_input(&ev));
+        listen(root, "change", app, |st, ev: Event| st.handle_change(&ev));
+        listen(root, "submit", app, |st, ev: Event| st.handle_submit(&ev));
+        listen(window, "keydown", app, |st, ev: KeyboardEvent| st.handle_key_down(&ev));
+        listen(window, "keyup", app, |st, ev: KeyboardEvent| st.input.on_key_up(&ev.code()));
+        listen(window, "blur", app, |st, _ev: Event| st.input.clear());
         // [CUSTOM FEATURE] Immediate refresh when any USB/Bluetooth controller connects or disconnects
         for event_name in ["gamepadconnected", "gamepaddisconnected"] {
-            let app_ref = Rc::clone(app);
-            let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
-                if let Ok(mut st) = app_ref.try_borrow_mut() {
-                    let snaps = poll_browser_gamepads(&st.window);
-                    let _ = st.input.poll_gamepads(&snaps);
-                    st.sync_pad_badge_dom();
-                    if st.view == View::Settings {
-                        st.refresh_settings_controllers_dom();
-                    }
+            listen(window, event_name, app, |st, _ev: Event| {
+                let snaps = poll_browser_gamepads(&st.window);
+                let _ = st.input.poll_gamepads(&snaps);
+                st.sync_pad_badge_dom();
+                if st.view == View::Settings {
+                    st.refresh_settings_controllers_dom();
                 }
             });
-            let _ = window
-                .add_event_listener_with_callback(event_name, cb.as_ref().unchecked_ref());
-            cb.forget();
         }
+    }
+
+    pub(super) fn commit_controls(&mut self, rerender: bool) {
+        self.profile.save();
+        self.input.set_bindings(self.profile.controls.clone());
+        self.sound.play_ui_click();
+        if rerender {
+            self.render_all();
+        }
+    }
+
+    fn toggle_rebind_target(&mut self, next: RebindTarget) {
+        self.sound.play_ui_click();
+        self.rebind_target = if self.rebind_target.as_ref() == Some(&next) {
+            None
+        } else {
+            Some(next)
+        };
+        self.render_all();
     }
 
     fn handle_key_down(&mut self, ev: &KeyboardEvent) {
@@ -126,11 +94,8 @@ impl App {
                 }
                 if let RebindTarget::Keyboard(slot) = target {
                     if self.profile.controls.set_key_binding(&slot, code) {
-                        self.profile.save();
-                        self.input.set_bindings(self.profile.controls.clone());
                         self.rebind_target = None;
-                        self.sound.play_ui_click();
-                        self.render_all();
+                        self.commit_controls(true);
                     }
                 }
                 return;
@@ -314,7 +279,7 @@ impl App {
                 while self.room.seats.len() < 4 {
                     self.room.add_bot(&mut self.atlas, &self.doc);
                 }
-                self.start_match(true);
+                self.start_match();
             }
             "toggle-demo-pause" => {
                 self.demo_paused = !self.demo_paused;
@@ -428,16 +393,10 @@ impl App {
                 }
                 self.sound.play_chat_pop();
             }
-            "start-match" => self.start_match(true),
-            "rematch" => self.start_match(true),
+            "start-match" | "rematch" => self.start_match(),
             "exit-to-lobby" => {
                 self.sound.play_ui_click();
                 self.exit_match_to_lobby();
-            }
-            "open-inline-chat" => {
-                if self.view == View::InGame {
-                    self.open_inline_chat();
-                }
             }
             "lab-suit" => {
                 if let Some(ref mut d) = self.lab_draft {
@@ -497,26 +456,8 @@ impl App {
                 self.render_all();
             }
             // [CUSTOM FEATURE] Settings & Controls live rebinding & gamepad assignment
-            "rebind-key" => {
-                self.sound.play_ui_click();
-                let next = RebindTarget::Keyboard(val);
-                self.rebind_target = if self.rebind_target.as_ref() == Some(&next) {
-                    None
-                } else {
-                    Some(next)
-                };
-                self.render_all();
-            }
-            "rebind-pad" => {
-                self.sound.play_ui_click();
-                let next = RebindTarget::Gamepad(val);
-                self.rebind_target = if self.rebind_target.as_ref() == Some(&next) {
-                    None
-                } else {
-                    Some(next)
-                };
-                self.render_all();
-            }
+            "rebind-key" => self.toggle_rebind_target(RebindTarget::Keyboard(val)),
+            "rebind-pad" => self.toggle_rebind_target(RebindTarget::Gamepad(val)),
             "settings-pad-assign" => {
                 if let Some((idx_s, role)) = val.split_once(':') {
                     if let Ok(idx) = idx_s.parse::<u32>() {
@@ -543,9 +484,7 @@ impl App {
                                 }
                             }
                         }
-                        self.profile.save();
-                        self.input.set_bindings(self.profile.controls.clone());
-                        self.sound.play_ui_click();
+                        self.commit_controls(false);
                         self.refresh_settings_controllers_dom();
                     }
                 }
@@ -554,10 +493,7 @@ impl App {
                 let delta: i16 = val.parse().unwrap_or(0);
                 let cur = self.profile.controls.gamepad.deadzone_pct as i16;
                 self.profile.controls.gamepad.deadzone_pct = (cur + delta).clamp(15, 60) as u8;
-                self.profile.save();
-                self.input.set_bindings(self.profile.controls.clone());
-                self.sound.play_ui_click();
-                self.render_all();
+                self.commit_controls(true);
             }
             "settings-reset-keys" => {
                 let saved_gp = self.profile.controls.gamepad.clone();
@@ -568,26 +504,17 @@ impl App {
                     ..ControlBindings::default()
                 };
                 self.rebind_target = None;
-                self.profile.save();
-                self.input.set_bindings(self.profile.controls.clone());
-                self.sound.play_ui_click();
-                self.render_all();
+                self.commit_controls(true);
             }
             "settings-reset-pad" => {
                 self.profile.controls.gamepad = GamepadBindings::default();
                 self.rebind_target = None;
-                self.profile.save();
-                self.input.set_bindings(self.profile.controls.clone());
-                self.sound.play_ui_click();
-                self.render_all();
+                self.commit_controls(true);
             }
             "settings-reset-all" => {
                 self.profile.controls = ControlBindings::default();
                 self.rebind_target = None;
-                self.profile.save();
-                self.input.set_bindings(self.profile.controls.clone());
-                self.sound.play_ui_click();
-                self.render_all();
+                self.commit_controls(true);
             }
             // [CUSTOM FEATURE] Internal Teslatron Wiki chapter navigation
             "wiki-tab" => {
@@ -604,7 +531,6 @@ impl App {
             return;
         };
         match inp.id().as_str() {
-            "lobby-room-name" => self.room.name = inp.value(),
             "lab-name-input" => {
                 if let Some(ref mut d) = self.lab_draft {
                     d.name = inp.value();
@@ -646,9 +572,7 @@ impl App {
             self.render_all();
         } else if inp.get_attribute("data-action").as_deref() == Some("settings-toggle-stick") {
             self.profile.controls.gamepad.use_left_stick = inp.checked();
-            self.profile.save();
-            self.input.set_bindings(self.profile.controls.clone());
-            self.sound.play_ui_click();
+            self.commit_controls(false);
         }
     }
 

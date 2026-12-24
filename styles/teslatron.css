@@ -6,22 +6,14 @@
  */
 
 :root {
-  --desktop-blue: #2f65a8;
   --applet-sage: #6a877e;
-  --applet-sage-hi: #8faea4;
-  --applet-sage-lo: #3f524c;
   --win-face: #ece9d8;
-  --win-face-alt: #f5f3ea;
-  --win-cream: #fef6e3;
   --win-hi: #ffffff;
-  --win-mid: #aca899;
   --win-lo: #716f64;
   --win-dark: #404040;
-  --xp-border: #003c9d;
   --xp-btn-border: #003c74;
   --xp-input-border: #7f9db9;
   --xp-hover-orange: #f8b330;
-  --panel-header-bg: #3b5950;
   --action-red: #b52400;
   --font-ui: Tahoma, "MS Sans Serif", Verdana, Arial, sans-serif;
   --font-xp-title: "Trebuchet MS", Tahoma, Verdana, sans-serif;
@@ -462,32 +454,6 @@ input[type="checkbox"]:checked::after {
   margin: 0 -2px -1px 0;
   line-height: 0;
   flex-shrink: 0;
-}
-
-.xp-sfx-btn {
-  background: linear-gradient(180deg, #ffffff 0%, #f4f3ee 50%, #e7e4d8 82%, #d6d2c3 100%);
-  color: #000000;
-  border: 1px solid var(--xp-btn-border);
-  border-radius: 3px;
-  box-shadow: inset 0 -1px 1px rgba(170, 163, 140, 0.55);
-  padding: 0 6px;
-  height: 18px;
-  font-size: 10px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.xp-sfx-btn:hover {
-  box-shadow: inset 0 0 0 2px var(--xp-hover-orange);
-}
-
-.xp-sfx-btn:active {
-  background: linear-gradient(180deg, #dad7ca 0%, #e6e4da 55%, #efeee7 100%);
-  box-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.22);
 }
 
 /* ============================================================================

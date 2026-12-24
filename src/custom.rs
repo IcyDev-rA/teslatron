@@ -266,16 +266,6 @@ pub fn quick_taunt_by_index(idx: usize) -> Option<&'static str> {
     QUICK_TAUNTS.get(idx).copied()
 }
 
-pub fn quick_taunt_for_key(code: &str) -> Option<&'static str> {
-    match code {
-        "Digit1" => quick_taunt_by_index(0),
-        "Digit2" => quick_taunt_by_index(1),
-        "Digit3" => quick_taunt_by_index(2),
-        "Digit4" => quick_taunt_by_index(3),
-        _ => None,
-    }
-}
-
 /// [CUSTOM FEATURE] Retro arcade callout banner shown briefly over the arena on big plays.
 #[derive(Debug, Clone)]
 pub struct ArcadeCallout {
@@ -503,9 +493,9 @@ mod tests {
 
     #[test]
     fn custom_quick_taunts_and_multi_ko_callouts_work() {
-        assert_eq!(quick_taunt_for_key("Digit1"), Some("GG!"));
-        assert_eq!(quick_taunt_for_key("Digit4"), Some("Haha!"));
-        assert_eq!(quick_taunt_for_key("Digit9"), None);
+        assert_eq!(quick_taunt_by_index(0), Some("GG!"));
+        assert_eq!(quick_taunt_by_index(3), Some("Haha!"));
+        assert_eq!(quick_taunt_by_index(9), None);
 
         let mut st = CustomMatchState::default();
         assert!(st.on_elimination(Some(1), Some("posion"), "Bot 2", true));
