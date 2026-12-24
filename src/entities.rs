@@ -273,6 +273,7 @@ pub struct ExplosionRay {
 
 #[derive(Debug, Clone)]
 pub struct Explosion {
+    pub id: u64,
     pub x: i32,
     pub y: i32,
     pub owner_id: u32,
@@ -285,6 +286,7 @@ pub struct Explosion {
 
 impl Explosion {
     pub fn new(
+        id: u64,
         x: i32,
         y: i32,
         owner_id: u32,
@@ -293,6 +295,7 @@ impl Explosion {
         rays: Vec<ExplosionRay>,
     ) -> Self {
         Self {
+            id,
             x,
             y,
             owner_id,
@@ -314,31 +317,24 @@ pub struct PowerUp {
     pub x: i32,
     pub y: i32,
     pub kind: PowerUpType,
-    pub freshly_spawned: bool,
+    /// ID of the exact explosion that uncovered this power-up (immune only to that single blast).
+    pub origin_explosion_id: Option<u64>,
     pub age: f64,
-    pub protected_timer: f64,
 }
 
 impl PowerUp {
-    pub fn new(x: i32, y: i32, kind: PowerUpType, freshly_spawned: bool) -> Self {
+    pub fn new(x: i32, y: i32, kind: PowerUpType, origin_explosion_id: Option<u64>) -> Self {
         Self {
             x,
             y,
             kind,
-            freshly_spawned,
+            origin_explosion_id,
             age: 0.0,
-            protected_timer: if freshly_spawned { 0.65 } else { 0.0 },
         }
     }
 
     pub fn update(&mut self, dt: f64) {
         self.age += dt;
-        if self.protected_timer > 0.0 {
-            self.protected_timer -= dt;
-            if self.protected_timer <= 0.0 {
-                self.freshly_spawned = false;
-            }
-        }
     }
 
     pub fn anim_frame(&self) -> usize {

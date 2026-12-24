@@ -292,6 +292,7 @@ pub struct Game {
 
     pub rng: Rng,
     pub events: Vec<GameEvent>,
+    next_explosion_id: u64,
 }
 
 impl Game {
@@ -303,7 +304,7 @@ impl Game {
         let grid = Grid::generate(config.map_id, &mut rng);
         let mut powerups = Vec::new();
         for (x, y, kind) in config.map_id.preset_powerups() {
-            powerups.push(PowerUp::new(x, y, kind, false));
+            powerups.push(PowerUp::new(x, y, kind, None));
         }
 
         let players = seats
@@ -361,6 +362,7 @@ impl Game {
             paused: false,
             rng,
             events: vec![GameEvent::RosterChanged],
+            next_explosion_id: 1,
         }
     }
 
@@ -949,6 +951,13 @@ impl Game {
     }
 
     fn spawn_explosion(&mut self, bx: i32, by: i32, range: u8, owner_id: u32) {
+        let explosion_id = self.next_explosion_id;
+        self.next_explosion_id = self.next_explosion_id.wrapping_add(1).max(1);
+
+        // Destroy any exposed power-up sitting directly on the bomb's center tile
+        self.powerups
+            .retain(|pu| !(pu.x == bx && pu.y == by && pu.origin_explosion_id != Some(explosion_id)));
+
         let mut tiles = vec![(bx, by)];
         let mut rays = Vec::new();
         // [CUSTOM FEATURE] Uses Hyper Loot (2x) drop probability when enabled, otherwise authentic 34%
@@ -977,7 +986,8 @@ impl Game {
                     if self.rng.next_f64() < drop_chance {
                         let kind = pick_weighted_powerup(&mut self.rng);
                         if !self.powerups.iter().any(|p| p.x == nx && p.y == ny) {
-                            self.powerups.push(PowerUp::new(nx, ny, kind, true));
+                            self.powerups
+                                .push(PowerUp::new(nx, ny, kind, Some(explosion_id)));
                         }
                     }
                     break;
@@ -997,9 +1007,10 @@ impl Game {
                     break;
                 }
 
-                // Destroy old exposed power-ups
-                self.powerups
-                    .retain(|pu| !(pu.x == nx && pu.y == ny && !pu.freshly_spawned));
+                // Destroy any exposed power-up hit by this blast (including ones uncovered by earlier bombs)
+                self.powerups.retain(|pu| {
+                    !(pu.x == nx && pu.y == ny && pu.origin_explosion_id != Some(explosion_id))
+                });
 
                 reach = i;
                 tiles.push((nx, ny));
@@ -1035,8 +1046,15 @@ impl Game {
         }
 
         let seed = self.rng.next_u32() % 10_000;
-        self.explosions
-            .push(Explosion::new(bx, by, owner_id, seed, tiles, rays));
+        self.explosions.push(Explosion::new(
+            explosion_id,
+            bx,
+            by,
+            owner_id,
+            seed,
+            tiles,
+            rays,
+        ));
         if !self.is_preview_demo {
             let amp = (0.7 + (range as f64) * 0.16).min(1.8);
             self.shake.trigger(0.11, amp);
@@ -1045,18 +1063,22 @@ impl Game {
     }
 
     fn update_explosions(&mut self, dt: f64) {
-        let mut hits: Vec<(i32, i32, u32)> = Vec::new();
+        let mut hits: Vec<(i32, i32, u32, u64)> = Vec::new();
         for ex in &mut self.explosions {
             ex.timer -= dt;
             if ex.timer > ex.duration * 0.18 {
                 for &(tx, ty) in &ex.tiles {
-                    hits.push((tx, ty, ex.owner_id));
+                    hits.push((tx, ty, ex.owner_id, ex.id));
                 }
             }
         }
         self.explosions.retain(|ex| ex.timer > 0.0);
 
-        for (tx, ty, owner_id) in hits {
+        for (tx, ty, owner_id, ex_id) in hits {
+            // Vaporize any power-up touching an active energy beam from any other explosion
+            self.powerups
+                .retain(|pu| !(pu.x == tx && pu.y == ty && pu.origin_explosion_id != Some(ex_id)));
+
             for i in 0..self.players.len() {
                 if !self.players[i].alive {
                     continue;
@@ -1561,6 +1583,59 @@ mod tests {
                 "{map:?}: Sudden Death should leave time for the final center showdown"
             );
         }
+    }
+
+    #[test]
+    fn powerup_destroyed_by_any_subsequent_or_center_explosion() {
+        let mut seats = demo_seats();
+        seats[0].is_bot = false;
+        seats[0].local_player_index = Some(0);
+        seats[1].is_bot = false;
+        seats[1].local_player_index = Some(1);
+        seats.truncate(2);
+
+        let mut game = Game::new(MapId::Standard, &seats, false, false, false, Some(7));
+        game.phase = GamePhase::Playing;
+        game.powerups.clear();
+        // Clear a clean lane on row 0: (2,0) .. (6,0)
+        for x in 2..=6 {
+            game.grid.set(x, 0, Tile::Floor);
+        }
+        // Place a destructible block at (4,0), force drop by setting custom_rules.hyper_loot
+        // or spawning directly via explosion_id test:
+        game.grid.set(4, 0, Tile::Block);
+        // Trigger explosion #1 at (3,0) -> breaks block at (4,0)
+        game.spawn_explosion(3, 0, 2, 1);
+        let first_ex_id = game.explosions.last().unwrap().id;
+        // Ensure a freshly uncovered power-up exists at (4,0) tied to explosion #1
+        game.powerups.clear();
+        game.powerups
+            .push(PowerUp::new(4, 0, PowerUpType::Lightning, Some(first_ex_id)));
+
+        // Stepping while explosion #1 is still burning must NOT destroy the item it just uncovered
+        let idle = PlayerInputState::default();
+        game.step(0.05, idle, idle);
+        assert_eq!(
+            game.powerups.len(),
+            1,
+            "item must survive the single blast that uncovered its block"
+        );
+
+        // Immediately (0.05s later — far under old 0.65s timer!) explosion #2 hits (4,0) -> MUST destroy it!
+        game.spawn_explosion(5, 0, 2, 2);
+        assert!(
+            game.powerups.is_empty(),
+            "a second explosion hitting a freshly uncovered item must immediately remove it"
+        );
+
+        // Also verify a bomb exploding directly on a tile containing an item removes it
+        game.powerups
+            .push(PowerUp::new(6, 0, PowerUpType::Heart, None));
+        game.spawn_explosion(6, 0, 2, 1);
+        assert!(
+            game.powerups.is_empty(),
+            "explosion center tile must destroy any power-up sitting on it"
+        );
     }
 
     #[test]
