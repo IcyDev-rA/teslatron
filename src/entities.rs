@@ -183,8 +183,9 @@ impl Player {
         ((p * 4.0).floor() as usize).min(4)
     }
 
-    pub fn is_blink_dim(&self) -> bool {
-        self.invuln_timer > 0.0 && self.hurt_flash <= 0.0 && ((self.invuln_timer * 14.0) as i32) % 2 == 0
+    /// True during post-zap invulnerability when crackling cyan static sparks surround the suit.
+    pub fn is_invuln_sparking(&self) -> bool {
+        self.invuln_timer > 0.0 && self.hurt_flash <= 0.0
     }
 }
 

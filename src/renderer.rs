@@ -247,18 +247,68 @@ impl<'a> ArenaRenderer<'a> {
             let f = ((elapsed * 7.0) as usize) % 3;
             &set.victory[f]
         } else if player.hurt_flash > 0.0 {
-            let f = ((elapsed * 18.0) as usize) % 2;
+            let f = ((elapsed * 16.0) as usize) % 2;
             &set.zap[f]
         } else {
             set.walk_frame(player.direction, player.walk_frame())
         };
 
-        self.ctx.save();
-        if player.is_blink_dim() {
-            self.ctx.set_global_alpha(0.38);
-        }
         self.draw_tall_robot_sprite(sprite, player.x, player.y);
-        self.ctx.restore();
+
+        if !is_winner && player.is_invuln_sparking() {
+            self.draw_invuln_static_sparks(player, elapsed);
+        }
+    }
+
+    /// Crisp pixel-snapped cyan & white static sparks crackling around an invulnerable suit (no blinking).
+    fn draw_invuln_static_sparks(&self, player: &Player, elapsed: f64) {
+        let scale = (self.ts / (SPRITE_PX as f64)).round().max(1.0);
+        let cx = ((player.x + 0.5) * self.ts).round();
+        let cy = ((player.y + 0.34) * self.ts).round();
+        let tick = ((elapsed * 15.0) as u32).wrapping_add(player.id.wrapping_mul(17));
+        let count = if player.invuln_timer < 0.35 { 3 } else { 6 };
+
+        // Deterministic pixel-snapped bolt & spark positions hugging the suit silhouette
+        const ANCHORS: [(f64, f64, f64, f64); 12] = [
+            (-14.0, -14.0, -11.0, -11.0),
+            (13.0, -13.0, 10.0, -9.0),
+            (-16.0, -2.0, -12.0, 1.0),
+            (15.0, -1.0, 12.0, 3.0),
+            (-13.0, 10.0, -10.0, 13.0),
+            (12.0, 9.0, 9.0, 13.0),
+            (-6.0, -20.0, -2.0, -18.0),
+            (5.0, -19.0, 9.0, -16.0),
+            (-15.0, -8.0, -12.0, -5.0),
+            (14.0, -7.0, 11.0, -4.0),
+            (-9.0, 15.0, -5.0, 17.0),
+            (7.0, 15.0, 11.0, 12.0),
+        ];
+
+        for i in 0..count {
+            let idx = ((tick.wrapping_mul(5).wrapping_add((i as u32).wrapping_mul(3))) as usize)
+                % ANCHORS.len();
+            let (ax, ay, bx, by) = ANCHORS[idx];
+            let x1 = cx + ax * scale;
+            let y1 = cy + ay * scale;
+            let x2 = cx + bx * scale;
+            let y2 = cy + by * scale;
+            let mx = ((x1 + x2) * 0.5).round();
+            let my = y1;
+
+            // Bright electric cyan pixel arc (matches zap[0]/zap[1] #1ec2ff palette)
+            self.ctx.set_fill_style_str("#1ec2ff");
+            self.ctx.fill_rect(x1, y1, scale * 2.0, scale);
+            self.ctx.fill_rect(mx, my, scale, (y2 - my).abs().max(scale));
+            self.ctx.fill_rect(x2, y2, scale * 2.0, scale);
+
+            // Crisp white hot-spark pixel highlight
+            self.ctx.set_fill_style_str("#ffffff");
+            if (tick.wrapping_add(i as u32)).is_multiple_of(2) {
+                self.ctx.fill_rect(x1 + scale, y1, scale, scale);
+            } else {
+                self.ctx.fill_rect(x2, y2, scale, scale);
+            }
+        }
     }
 
     fn draw_desync_phantoms(&self, alive_players: &[&Player]) {

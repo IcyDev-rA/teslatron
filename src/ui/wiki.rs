@@ -373,7 +373,7 @@ impl App {
               </tr>
               <tr>
                 <td><strong>Survival &amp; Lives</strong></td>
-                <td>Each player starts with <strong>3 Hearts</strong> (expandable up to <strong>5 Hearts</strong>). Taking blast damage grants brief flashing invulnerability and triggers the classic shrinking red heart pop over the arena.</td>
+                <td>Each player starts with <strong>3 Hearts</strong> (expandable up to <strong>7 Hearts</strong>). Taking blast damage shocks your robot with electric arcs, grants brief crackling invulnerability, and triggers the classic shrinking red heart pop over the arena.</td>
               </tr>
               <tr>
                 <td><strong>Electric Tesla Bombs</strong></td>
