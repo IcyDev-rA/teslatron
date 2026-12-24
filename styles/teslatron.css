@@ -20,6 +20,8 @@
   --stage-pad: clamp(4px, 1.2vmin, 14px);
   --taskbar-h: 30px;
   --ingame-sidebar-w: clamp(130px, 11vw, 156px);
+  --win-w: min(1120px, calc(100vw - 2 * var(--stage-pad)));
+  --win-h: min(760px, calc(100dvh - var(--taskbar-h) - 2 * var(--stage-pad)));
 }
 
 *,
@@ -39,12 +41,12 @@ html {
   background-size: cover;
   background-repeat: no-repeat;
   background-attachment: fixed;
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 body {
   width: 100%;
-  min-height: 100dvh;
+  height: 100dvh;
   margin: 0;
   padding: 0;
   background: transparent;
@@ -55,15 +57,16 @@ body {
   -webkit-font-smoothing: none;
   display: flex;
   flex-direction: column;
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 #app {
   width: 100%;
-  min-height: 100dvh;
+  height: 100dvh;
   flex: 1;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 body.in-match {
@@ -139,7 +142,7 @@ input[type="checkbox"]:checked::after {
 
 .desktop-stage {
   width: 100%;
-  min-height: 100dvh;
+  height: 100dvh;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -149,8 +152,10 @@ input[type="checkbox"]:checked::after {
 }
 
 .xp-window {
-  width: min(1120px, calc(100vw - 2 * var(--stage-pad)));
+  width: var(--win-w);
+  height: var(--win-h);
   max-width: 100%;
+  max-height: 100%;
   margin: auto;
   background: #0054e3;
   border: 1px solid #001c70;
@@ -161,12 +166,14 @@ input[type="checkbox"]:checked::after {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .xp-window.in-game-mode {
-  width: auto;
-  max-width: calc(100vw - 2 * var(--stage-pad));
-  max-height: calc(100dvh - var(--taskbar-h) - 2 * var(--stage-pad));
+  width: var(--win-w);
+  height: var(--win-h);
+  max-width: 100%;
+  max-height: 100%;
 }
 
 .xp-titlebar {
@@ -376,7 +383,9 @@ input[type="checkbox"]:checked::after {
   border-top: 1px solid #00237a;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
   position: relative;
-  min-height: min(500px, calc(100dvh - var(--taskbar-h) - 104px));
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -387,6 +396,7 @@ input[type="checkbox"]:checked::after {
   background-image: none;
   box-shadow: none;
   min-height: 0;
+  overflow: hidden;
 }
 
 .xp-statusbar {
@@ -1035,7 +1045,7 @@ input[type="checkbox"]:checked::after {
 }
 
 .title-demo-canvas {
-  width: min(100%, calc((100dvh - var(--taskbar-h) - 272px) * 13 / 11));
+  width: min(100%, calc((var(--win-h) - 210px) * 13 / 11));
   max-width: 620px;
   height: auto;
   aspect-ratio: 13 / 11;
@@ -2114,8 +2124,12 @@ input[type="checkbox"]:checked::after {
    ============================================================================ */
 
 .ingame-layout {
+  flex: 1;
+  width: 100%;
+  height: 100%;
   display: flex;
-  align-items: stretch;
+  align-items: center;
+  justify-content: center;
   gap: clamp(5px, 0.7vw, 9px);
   padding: clamp(4px, 0.5vw, 7px);
   background: var(--applet-sage);
@@ -2125,7 +2139,8 @@ input[type="checkbox"]:checked::after {
 
 .ingame-sidebar {
   width: var(--ingame-sidebar-w);
-  max-height: calc(100dvh - var(--taskbar-h) - 86px);
+  max-height: 100%;
+  align-self: stretch;
   overflow-y: auto;
   scrollbar-width: thin;
   display: flex;
@@ -2237,8 +2252,8 @@ input[type="checkbox"]:checked::after {
   display: block;
   width: min(
     1287px,
-    calc(100vw - var(--ingame-sidebar-w) - 2 * var(--stage-pad) - 34px),
-    calc((100dvh - var(--taskbar-h) - 2 * var(--stage-pad) - 74px) * 13 / 11)
+    calc(var(--win-w) - var(--ingame-sidebar-w) - 36px),
+    calc((var(--win-h) - 80px) * 13 / 11)
   );
   height: auto;
   aspect-ratio: 13 / 11;
@@ -2913,7 +2928,7 @@ input[type="checkbox"]:checked::after {
   padding: 11px 13px;
   background: #ffffff;
   flex: 1;
-  max-height: min(555px, calc(100dvh - var(--taskbar-h) - 185px));
+  max-height: calc(var(--win-h) - 142px);
   overflow-y: auto;
   min-width: 0;
 }
@@ -3143,14 +3158,31 @@ input[type="checkbox"]:checked::after {
 
 /* Tablet & split-screen viewports */
 @media (max-width: 860px) {
+  html,
+  body,
+  #app,
+  .desktop-stage {
+    height: auto;
+    min-height: 100dvh;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
   body.in-match {
     overflow-y: auto;
     overflow-x: hidden;
   }
 
+  .xp-window,
   .xp-window.in-game-mode {
-    width: min(100%, calc(100vw - 2 * var(--stage-pad)));
+    width: var(--win-w);
+    height: auto;
+    min-height: calc(100dvh - var(--taskbar-h) - 2 * var(--stage-pad));
     max-height: none;
+  }
+
+  .xp-body {
+    overflow-y: visible;
   }
 
   .title-main-split,
