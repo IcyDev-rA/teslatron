@@ -26,6 +26,7 @@ impl App {
         let wins = self.profile.stats.wins;
         let kos = self.profile.stats.eliminations;
         let tier = get_rank_tier(rating);
+        let next_tier = next_rank_tier(rating);
         let dark_bg = format!(
             "rgb({},{},{})",
             ((suit.primary[0] as f32) * 0.62) as u8,
@@ -49,6 +50,85 @@ impl App {
             format_key_code(&b.chat),
             format_key_code(&b.pause),
         );
+
+        // Live Hall of Fame Ladder sorted by Arena Rating (Classic Legends + You)
+        struct TitleHofRow {
+            name: String,
+            rating: i32,
+            wins: u32,
+            suit_hex: String,
+            is_you: bool,
+        }
+        let mut hof_rows: Vec<TitleHofRow> = CLASSIC_LEGENDS
+            .iter()
+            .map(|l| TitleHofRow {
+                name: l.name.to_string(),
+                rating: l.rating,
+                wins: l.wins,
+                suit_hex: l.suit_hex.to_string(),
+                is_you: false,
+            })
+            .collect();
+        hof_rows.push(TitleHofRow {
+            name: self.profile.name.clone(),
+            rating,
+            wins,
+            suit_hex: self.profile.suit_hex.clone(),
+            is_you: true,
+        });
+        hof_rows.sort_by(|a, b| b.rating.cmp(&a.rating).then(b.wins.cmp(&a.wins)));
+
+        let mut hof_rows_html = String::new();
+        let mut your_pos = hof_rows.len();
+        for (idx, r) in hof_rows.iter().enumerate() {
+            let pos = idx + 1;
+            if r.is_you {
+                your_pos = pos;
+            }
+            let r_tier = get_rank_tier(r.rating);
+            let row_cls = if r.is_you { "title-hof-row you" } else { "title-hof-row" };
+            let pos_cls = match pos {
+                1 => "title-hof-pos gold",
+                2 => "title-hof-pos silver",
+                3 => "title-hof-pos bronze",
+                _ => "title-hof-pos",
+            };
+            let you_tag = if r.is_you {
+                r#" <span class="title-hof-you-tag">YOU</span>"#
+            } else {
+                ""
+            };
+            hof_rows_html.push_str(&format!(
+                r##"<div class="{row_cls}" title="{rank} · {wins}W">
+                  <span class="{pos_cls}">#{pos}</span>
+                  <span class="hof-suit-pip" style="background:{hex};"></span>
+                  <span class="title-hof-name">{name}{you_tag}</span>
+                  <span class="title-hof-tier-dot" style="background:{rcol};" title="{rank}"></span>
+                  <span class="title-hof-pts">{pts}</span>
+                </div>"##,
+                row_cls = row_cls,
+                pos_cls = pos_cls,
+                pos = pos,
+                hex = escape_html(&r.suit_hex),
+                name = escape_html(&r.name),
+                you_tag = you_tag,
+                rcol = r_tier.color,
+                rank = escape_html(r_tier.title),
+                wins = r.wins,
+                pts = r.rating,
+            ));
+        }
+
+        let (progress_lbl, progress_pct) = if let Some(next) = next_tier {
+            let span = (next.min_rating - tier.min_rating).max(1);
+            let pct = (((rating - tier.min_rating) * 100) / span).clamp(0, 100);
+            (
+                format!("Next: {} ({} pts)", next.title, (next.min_rating - rating).max(0)),
+                pct,
+            )
+        } else {
+            ("Max Rank: Tesla God!".to_string(), 100)
+        };
 
         body.set_inner_html(&format!(
             r##"
@@ -116,6 +196,29 @@ impl App {
                     <canvas class="title-demo-canvas" id="title-bg-canvas" width="{gw}" height="{gh}"></canvas>
                   </div>
                 </div>
+
+                <div class="title-hof-panel">
+                  <div class="applet-panel-head">
+                    <span>Hall of Fame Ladder</span>
+                    <button type="button" class="btn-mini" data-action="nav" data-val="about" style="padding:0 6px; font-size:10px;">Full &raquo;</button>
+                  </div>
+                  <div class="title-hof-body">
+                    <div class="title-hof-sub">
+                      <span>GlobalFun Top Pilots</span>
+                      <strong>You: #{your_pos}</strong>
+                    </div>
+                    <div class="title-hof-list">{hof_rows_html}</div>
+                    <div class="title-hof-progress">
+                      <div class="title-hof-prog-row">
+                        <span class="rank-pill" style="background:{rcol};">{rank}</span>
+                        <span>{progress_lbl}</span>
+                      </div>
+                      <div class="rank-progress-track">
+                        <div class="rank-progress-fill" style="width:{progress_pct}%;"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div class="title-controls-bar">
@@ -133,6 +236,10 @@ impl App {
             kos = kos,
             gw = GAME_WIDTH,
             gh = GAME_HEIGHT,
+            your_pos = your_pos,
+            hof_rows_html = hof_rows_html,
+            progress_lbl = escape_html(&progress_lbl),
+            progress_pct = progress_pct,
             controls_summary = escape_html(&controls_summary),
         ));
 

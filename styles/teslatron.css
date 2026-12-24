@@ -847,7 +847,7 @@ input[type="checkbox"]:checked::after {
 .title-main-split {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(236px, 276px) minmax(0, 1fr);
+  grid-template-columns: minmax(228px, 248px) minmax(0, 1fr) minmax(222px, 246px);
   gap: 8px;
   align-items: stretch;
   min-width: 0;
@@ -984,12 +984,136 @@ input[type="checkbox"]:checked::after {
 
 .title-demo-canvas {
   width: min(100%, calc((100dvh - var(--taskbar-h) - 272px) * 13 / 11));
-  max-width: 690px;
+  max-width: 620px;
   height: auto;
   aspect-ratio: 13 / 11;
   border: 2px solid #000000;
   display: block;
   background: #d5b584;
+}
+
+/* Main Screen Hall of Fame Ladder panel */
+.title-hof-panel {
+  background: var(--win-face);
+  border: 2px solid #000000;
+  box-shadow: inset 1px 1px 0 var(--win-hi), inset -1px -1px 0 var(--win-lo);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.title-hof-body {
+  padding: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.title-hof-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: #3a3730;
+  padding: 0 2px;
+}
+
+.title-hof-sub strong {
+  color: var(--action-red);
+}
+
+.title-hof-list {
+  background: #ffffff;
+  border: 1px solid var(--xp-input-border);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.title-hof-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-bottom: 1px solid #e4e1d6;
+  font-size: 11px;
+  min-width: 0;
+}
+
+.title-hof-row:last-child {
+  border-bottom: none;
+}
+
+.title-hof-row.you {
+  background: #fff3b8;
+  font-weight: 700;
+}
+
+.title-hof-pos {
+  width: 22px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #4b473e;
+  flex-shrink: 0;
+}
+
+.title-hof-pos.gold {
+  color: #b87c00;
+}
+
+.title-hof-pos.silver {
+  color: #5b6770;
+}
+
+.title-hof-pos.bronze {
+  color: #9e4f16;
+}
+
+.title-hof-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #000000;
+}
+
+.title-hof-you-tag {
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--action-red);
+}
+
+.title-hof-tier-dot {
+  width: 8px;
+  height: 8px;
+  border: 1px solid #000000;
+  flex-shrink: 0;
+}
+
+.title-hof-pts {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #0b336b;
+  flex-shrink: 0;
+}
+
+.title-hof-progress {
+  background: #ffffff;
+  border: 1px solid var(--xp-input-border);
+  padding: 5px 6px;
+  font-size: 10px;
+}
+
+.title-hof-prog-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
 }
 
 .title-controls-bar {
@@ -2550,6 +2674,17 @@ input[type="checkbox"]:checked::after {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Medium laptop / split-screen viewports: keep Title Demo wide and place Hall of Fame Ladder below */
+@media (max-width: 1020px) {
+  .title-main-split {
+    grid-template-columns: minmax(228px, 260px) minmax(0, 1fr);
+  }
+
+  .title-hof-panel {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Tablet & split-screen viewports */
