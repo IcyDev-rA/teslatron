@@ -22,7 +22,16 @@ pub enum View {
     Lab,
     Manual,
     About,
+    /// [CUSTOM FEATURE] Settings & Controls screen (universal gamepad detection + custom hotkeys).
+    Settings,
     InGame,
+}
+
+/// [CUSTOM FEATURE] Active live-capture target while rebinding a keyboard hotkey or gamepad button.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RebindTarget {
+    Keyboard(String),
+    Gamepad(String),
 }
 
 pub struct ChatMessage {

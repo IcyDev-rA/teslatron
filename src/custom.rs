@@ -260,12 +260,18 @@ pub fn step_sliding_bombs(
 }
 
 /// [CUSTOM FEATURE] Quick-taunt comic speech bubble hotkeys (`1`–`4` while not typing).
+pub const QUICK_TAUNTS: [&str; 4] = ["GG!", "Watch out!", "Nice blast!", "Haha!"];
+
+pub fn quick_taunt_by_index(idx: usize) -> Option<&'static str> {
+    QUICK_TAUNTS.get(idx).copied()
+}
+
 pub fn quick_taunt_for_key(code: &str) -> Option<&'static str> {
     match code {
-        "Digit1" => Some("GG!"),
-        "Digit2" => Some("Watch out!"),
-        "Digit3" => Some("Nice blast!"),
-        "Digit4" => Some("Haha!"),
+        "Digit1" => quick_taunt_by_index(0),
+        "Digit2" => quick_taunt_by_index(1),
+        "Digit3" => quick_taunt_by_index(2),
+        "Digit4" => quick_taunt_by_index(3),
         _ => None,
     }
 }

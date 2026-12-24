@@ -15,15 +15,16 @@ use crate::artwork::{
     XP_RESIZE_GRIP_SVG, XP_START_FLAG_SVG,
 };
 use crate::config::{default_seat_suit, get_rank_tier};
+use crate::custom::quick_taunt_by_index;
 use crate::game::{Game, GameEvent, MatchConfig, PlayerInputState};
-use crate::input::InputState;
+use crate::input::{format_key_code, poll_browser_gamepads, InputState};
 use crate::profile::UserProfile;
 use crate::renderer::ArenaRenderer;
 use crate::sound::SoundEngine;
 use crate::sprites::SpriteAtlas;
 
 use dom::{escape_html, now_time_string};
-use state::{LabDraft, RoomState, RosterItemDom, View};
+use state::{LabDraft, RebindTarget, RoomState, RosterItemDom, View};
 
 /// Root single-page application controller managing screens, RAF loop, audio, and match lifecycle.
 pub struct App {
@@ -39,6 +40,10 @@ pub struct App {
     pub(super) lab_draft: Option<LabDraft>,
     pub(super) lab_anim_elapsed: f64,
     pub(super) room: RoomState,
+    /// [CUSTOM FEATURE] Active live key/gamepad rebind target on the Settings screen.
+    pub(super) rebind_target: Option<RebindTarget>,
+    pad_taunt_cycle: usize,
+    settings_pad_refresh_accum: f64,
 
     pub(super) demo_game: Option<Game>,
     pub(super) demo_paused: bool,
@@ -71,6 +76,7 @@ impl App {
         atlas.ensure_robot_set(&doc, &host_suit);
 
         let sound = SoundEngine::new(profile.sound_enabled);
+        let input = InputState::with_bindings(profile.controls.clone());
         let now = window.performance().map(|p| p.now()).unwrap_or(0.0);
         let room = RoomState::default_for_profile(&profile, &mut atlas, &doc);
 
@@ -80,12 +86,15 @@ impl App {
             root: root.clone(),
             atlas,
             sound,
-            input: InputState::default(),
+            input,
             profile,
             view: View::Title,
             lab_draft: None,
             lab_anim_elapsed: 0.0,
             room,
+            rebind_target: None,
+            pad_taunt_cycle: 0,
+            settings_pad_refresh_accum: 0.0,
             demo_game: None,
             demo_paused: false,
             demo_canvas: None,
@@ -122,6 +131,22 @@ impl App {
         if let Some(tray_btn) = self.doc.get_element_by_id("xp-tray-sfx-btn") {
             tray_btn.set_inner_html(speaker_icon_svg(next));
         }
+        if self.view == View::Settings {
+            self.render_all();
+        }
+    }
+
+    pub(super) fn sync_pad_badge_dom(&self) {
+        if let Some(el) = self.doc.get_element_by_id("xp-pad-badge") {
+            let n = self.input.connected_pads.len();
+            let lbl = if n == 0 {
+                "Pad: 0".to_string()
+            } else {
+                format!("Pad: {n}")
+            };
+            el.set_text_content(Some(&lbl));
+            let _ = el.class_list().toggle_with_force("active", n > 0);
+        }
     }
 
     fn start_raf_loop(app: &Rc<RefCell<Self>>) {
@@ -150,6 +175,52 @@ impl App {
     fn tick_frame(&mut self, now_ms: f64) {
         let raw_dt = ((now_ms - self.last_frame_ms) / 1000.0).clamp(0.0, 0.05);
         self.last_frame_ms = now_ms;
+
+        // [CUSTOM FEATURE] Poll all connected browser controllers every frame
+        let pad_snapshots = poll_browser_gamepads(&self.window);
+        let gp_events = self.input.poll_gamepads(&pad_snapshots);
+        if gp_events.connected_changed {
+            self.sync_pad_badge_dom();
+            if self.view == View::Settings {
+                self.refresh_settings_controllers_dom();
+            }
+        }
+
+        if self.view == View::Settings {
+            if let Some(RebindTarget::Gamepad(slot)) = self.rebind_target.clone() {
+                if let Some((_, btn_idx)) = gp_events.captured_button {
+                    if self.profile.controls.set_gamepad_button(&slot, btn_idx) {
+                        self.profile.save();
+                        self.input.set_bindings(self.profile.controls.clone());
+                        self.rebind_target = None;
+                        self.sound.play_ui_click();
+                        self.render_all();
+                        return;
+                    }
+                }
+            }
+            if !self.input.connected_pads.is_empty() {
+                self.settings_pad_refresh_accum += raw_dt;
+                if self.settings_pad_refresh_accum >= 0.1 {
+                    self.settings_pad_refresh_accum = 0.0;
+                    self.refresh_settings_controllers_dom();
+                }
+            }
+        } else if self.view == View::InGame && !self.inline_chat_open {
+            if gp_events.pause_pressed {
+                self.toggle_pause();
+            }
+            if gp_events.taunt_pressed {
+                if let Some(ref mut g) = self.active_match {
+                    if !g.paused && g.custom_rules.arcade_polish {
+                        if let Some(taunt) = quick_taunt_by_index(self.pad_taunt_cycle % 4) {
+                            self.pad_taunt_cycle = self.pad_taunt_cycle.wrapping_add(1);
+                            g.say_as_primary(taunt);
+                        }
+                    }
+                }
+            }
+        }
 
         self.clock_sync_elapsed += raw_dt;
         if self.clock_sync_elapsed >= 15.0 {
@@ -414,8 +485,14 @@ impl App {
                     self.profile.stats.rating, rank_tier.title
                 ),
             ),
+            View::Settings => (
+                "Teslatron — Settings & Controls".to_string(),
+                "Teslatron | Settings & Controls",
+                "Customize Keyboard Hotkeys & All Connected Gamepads · Saved Automatically"
+                    .to_string(),
+            ),
             View::InGame => {
-                // [CUSTOM FEATURE] Surface active custom mutators & Modern map badge in the status bar
+                // [CUSTOM FEATURE] Surface active custom mutators, Modern map badge, & custom hotkeys
                 let map_era = if self.room.map_id.is_custom() {
                     " [Modern]"
                 } else {
@@ -426,12 +503,16 @@ impl App {
                 } else {
                     String::new()
                 };
+                let cb = &self.profile.controls;
                 (
                     "Game".to_string(),
                     "Teslatron | Game",
                     format!(
-                        "{}{map_era}{rules_tag} · Arrows/WASD · Space bomb · ENTER chat · 1-4 taunt · P pause",
-                        self.room.map_id.name()
+                        "{}{map_era}{rules_tag} · {} bomb · {} chat · {} pause",
+                        self.room.map_id.name(),
+                        format_key_code(&cb.p1.bomb),
+                        format_key_code(&cb.chat),
+                        format_key_code(&cb.pause),
                     ),
                 )
             }
@@ -439,6 +520,13 @@ impl App {
         self.doc.set_title(doc_title);
 
         let sound_on = self.sound.enabled;
+        let pad_count = self.input.connected_pads.len();
+        let pad_badge_cls = if pad_count > 0 {
+            "xp-pad-badge active"
+        } else {
+            "xp-pad-badge"
+        };
+        let pad_badge_lbl = format!("Pad: {pad_count}");
         let in_game_cls = if self.view == View::InGame {
             "in-game-mode"
         } else {
@@ -477,6 +565,7 @@ impl App {
                     <div class="xp-status-sep" aria-hidden="true"></div>
                     <div class="xp-status-right">
                       <span class="xp-status-pane">{status_right}</span>
+                      <button type="button" class="{pad_badge_cls}" id="xp-pad-badge" data-action="nav" data-val="settings" title="Settings &amp; Connected Controllers">{pad_badge_lbl}</button>
                       <button type="button" class="xp-sfx-btn" id="xp-sfx-btn" data-action="toggle-sfx" title="Toggle Retro Web Audio SFX">
                         {spk} <span>{sfx_lbl}</span>
                       </button>
@@ -499,7 +588,7 @@ impl App {
                 </button>
               </div>
               <div class="xp-tray">
-                <button type="button" class="xp-tray-sfx" id="xp-tray-sfx-btn" data-action="toggle-sfx" title="Toggle Volume (M)">{spk}</button>
+                <button type="button" class="xp-tray-sfx" id="xp-tray-sfx-btn" data-action="toggle-sfx" title="Toggle Volume">{spk}</button>
                 <span class="xp-tray-clock" id="xp-tray-clock">{clock_str}</span>
               </div>
             </div>
@@ -510,6 +599,8 @@ impl App {
             min_svg = XP_MIN_SVG,
             max_svg = XP_MAX_SVG,
             close_svg = XP_CLOSE_SVG,
+            pad_badge_cls = pad_badge_cls,
+            pad_badge_lbl = pad_badge_lbl,
             spk = speaker_icon_svg(sound_on),
             sfx_lbl = if sound_on { "SFX: ON" } else { "SFX: OFF" },
             status_right = escape_html(&status_right),
@@ -525,6 +616,7 @@ impl App {
             View::Lab => self.render_lab_screen(&body),
             View::Manual => self.render_manual_screen(&body),
             View::About => self.render_about_screen(&body),
+            View::Settings => self.render_settings_screen(&body),
             View::InGame => self.render_ingame_screen(&body),
         }
     }

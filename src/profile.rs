@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::config::{
     Difficulty, FaceConfig, SuitColor, FACE_COUNT, GUEST_ADJECTIVES, GUEST_ANIMALS, SUIT_PRESETS,
 };
+// [CUSTOM FEATURE] Persisted keyboard & gamepad bindings
+use crate::input::ControlBindings;
 use crate::rng::Rng;
 
 const STORAGE_KEY: &str = "teslatron_rust_profile_v2";
@@ -44,6 +46,9 @@ pub struct UserProfile {
     pub face: FaceConfig,
     pub sound_enabled: bool,
     pub stats: ProfileStats,
+    /// [CUSTOM FEATURE] Customizable keyboard hotkeys & universal gamepad bindings.
+    #[serde(default)]
+    pub controls: ControlBindings,
 }
 
 impl UserProfile {
@@ -58,6 +63,7 @@ impl UserProfile {
             face: FaceConfig::matched(f_idx),
             sound_enabled: true,
             stats: ProfileStats::default(),
+            controls: ControlBindings::default(),
         }
     }
 

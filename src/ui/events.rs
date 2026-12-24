@@ -6,11 +6,13 @@ use wasm_bindgen::JsCast;
 use web_sys::{Document, Element, Event, HtmlInputElement, KeyboardEvent, MouseEvent, Window};
 
 use crate::config::{Difficulty, FaceConfig};
+use crate::custom::quick_taunt_by_index;
 use crate::game::GamePhase;
+use crate::input::{poll_browser_gamepads, ControlBindings, GamepadBindings, PlayerKeyBindings};
 use crate::maps::MapId;
 
 use super::dom::is_typing_target;
-use super::state::{LabDraft, View};
+use super::state::{LabDraft, RebindTarget, View};
 use super::App;
 
 impl App {
@@ -90,10 +92,50 @@ impl App {
             let _ = window.add_event_listener_with_callback("blur", cb.as_ref().unchecked_ref());
             cb.forget();
         }
+        // [CUSTOM FEATURE] Immediate refresh when any USB/Bluetooth controller connects or disconnects
+        for event_name in ["gamepadconnected", "gamepaddisconnected"] {
+            let app_ref = Rc::clone(app);
+            let cb = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+                if let Ok(mut st) = app_ref.try_borrow_mut() {
+                    let snaps = poll_browser_gamepads(&st.window);
+                    let _ = st.input.poll_gamepads(&snaps);
+                    st.sync_pad_badge_dom();
+                    if st.view == View::Settings {
+                        st.refresh_settings_controllers_dom();
+                    }
+                }
+            });
+            let _ = window
+                .add_event_listener_with_callback(event_name, cb.as_ref().unchecked_ref());
+            cb.forget();
+        }
     }
 
     fn handle_key_down(&mut self, ev: &KeyboardEvent) {
         let code = ev.code();
+
+        // [CUSTOM FEATURE] Live hotkey rebind capture on the Settings screen
+        if self.view == View::Settings {
+            if let Some(target) = self.rebind_target.clone() {
+                ev.prevent_default();
+                if code == "Escape" {
+                    self.rebind_target = None;
+                    self.sound.play_ui_click();
+                    self.render_all();
+                    return;
+                }
+                if let RebindTarget::Keyboard(slot) = target {
+                    if self.profile.controls.set_key_binding(&slot, code) {
+                        self.profile.save();
+                        self.input.set_bindings(self.profile.controls.clone());
+                        self.rebind_target = None;
+                        self.sound.play_ui_click();
+                        self.render_all();
+                    }
+                }
+                return;
+            }
+        }
 
         if self.view == View::InGame && self.inline_chat_open {
             if code == "Escape" {
@@ -107,19 +149,19 @@ impl App {
             return;
         }
 
-        if code == "KeyM" && !ev.ctrl_key() && !ev.meta_key() && !ev.alt_key() {
+        if code == self.profile.controls.mute && !ev.ctrl_key() && !ev.meta_key() && !ev.alt_key() {
             ev.prevent_default();
             self.toggle_sfx();
             return;
         }
 
-        if self.view == View::InGame && (code == "KeyP" || code == "Escape") {
+        if self.view == View::InGame && (code == self.profile.controls.pause || code == "Escape") {
             ev.prevent_default();
             self.toggle_pause();
             return;
         }
 
-        if self.view == View::InGame && code == "Enter" {
+        if self.view == View::InGame && code == self.profile.controls.chat {
             let is_paused = self.active_match.as_ref().map(|g| g.paused).unwrap_or(false);
             if !is_paused {
                 ev.prevent_default();
@@ -128,43 +170,29 @@ impl App {
             return;
         }
 
-        // [CUSTOM FEATURE] Quick-Taunt speech bubble hotkeys (1-4) when not typing
+        // [CUSTOM FEATURE] Customizable Quick-Taunt speech bubble hotkeys when not typing
         if self.view == View::InGame && !ev.ctrl_key() && !ev.meta_key() && !ev.alt_key() {
-            if let Some(taunt) = crate::custom::quick_taunt_for_key(&code) {
-                if let Some(ref mut g) = self.active_match {
-                    if !g.paused && g.custom_rules.arcade_polish {
-                        ev.prevent_default();
-                        g.say_as_primary(taunt);
+            if let Some(idx) = self.profile.controls.taunt_index_for_key(&code) {
+                if let Some(taunt) = quick_taunt_by_index(idx) {
+                    if let Some(ref mut g) = self.active_match {
+                        if !g.paused && g.custom_rules.arcade_polish {
+                            ev.prevent_default();
+                            g.say_as_primary(taunt);
+                        }
                     }
+                    return;
                 }
-                return;
             }
         }
 
-        if self.view == View::InGame
-            && matches!(
-                code.as_str(),
-                "ArrowUp"
-                    | "ArrowDown"
-                    | "ArrowLeft"
-                    | "ArrowRight"
-                    | "Space"
-                    | "KeyW"
-                    | "KeyA"
-                    | "KeyS"
-                    | "KeyD"
-                    | "ShiftLeft"
-                    | "KeyE"
-                    | "KeyQ"
-            )
-        {
+        if self.view == View::InGame && self.profile.controls.is_movement_or_bomb_key(&code) {
             ev.prevent_default();
         }
 
         self.input.on_key_down(&code);
     }
 
-    fn toggle_pause(&mut self) {
+    pub(super) fn toggle_pause(&mut self) {
         let Some(ref mut g) = self.active_match else {
             return;
         };
@@ -232,6 +260,7 @@ impl App {
             "nav" => {
                 ev.prevent_default();
                 self.sound.play_ui_click();
+                self.rebind_target = None;
                 let next = match val.as_str() {
                     "title" => View::Title,
                     "lobby" => View::Lobby,
@@ -241,6 +270,7 @@ impl App {
                     }
                     "manual" => View::Manual,
                     "about" => View::About,
+                    "settings" => View::Settings,
                     _ => View::Title,
                 };
                 self.active_match = None;
@@ -254,6 +284,7 @@ impl App {
             }
             "win-close" => {
                 self.sound.play_ui_click();
+                self.rebind_target = None;
                 match self.view {
                     View::InGame => self.exit_match_to_lobby(),
                     View::Title => {}
@@ -456,6 +487,99 @@ impl App {
                 self.view = View::Title;
                 self.render_all();
             }
+            // [CUSTOM FEATURE] Settings & Controls live rebinding & gamepad assignment
+            "rebind-key" => {
+                self.sound.play_ui_click();
+                let next = RebindTarget::Keyboard(val);
+                self.rebind_target = if self.rebind_target.as_ref() == Some(&next) {
+                    None
+                } else {
+                    Some(next)
+                };
+                self.render_all();
+            }
+            "rebind-pad" => {
+                self.sound.play_ui_click();
+                let next = RebindTarget::Gamepad(val);
+                self.rebind_target = if self.rebind_target.as_ref() == Some(&next) {
+                    None
+                } else {
+                    Some(next)
+                };
+                self.render_all();
+            }
+            "settings-pad-assign" => {
+                if let Some((idx_s, role)) = val.split_once(':') {
+                    if let Ok(idx) = idx_s.parse::<u32>() {
+                        let gp = &mut self.profile.controls.gamepad;
+                        match role {
+                            "p1" => {
+                                gp.p1_pad = Some(idx);
+                                if gp.p2_pad == Some(idx) {
+                                    gp.p2_pad = None;
+                                }
+                            }
+                            "p2" => {
+                                gp.p2_pad = Some(idx);
+                                if gp.p1_pad == Some(idx) {
+                                    gp.p1_pad = None;
+                                }
+                            }
+                            _ => {
+                                if gp.p1_pad == Some(idx) {
+                                    gp.p1_pad = None;
+                                }
+                                if gp.p2_pad == Some(idx) {
+                                    gp.p2_pad = None;
+                                }
+                            }
+                        }
+                        self.profile.save();
+                        self.input.set_bindings(self.profile.controls.clone());
+                        self.sound.play_ui_click();
+                        self.refresh_settings_controllers_dom();
+                    }
+                }
+            }
+            "settings-deadzone" => {
+                let delta: i16 = val.parse().unwrap_or(0);
+                let cur = self.profile.controls.gamepad.deadzone_pct as i16;
+                self.profile.controls.gamepad.deadzone_pct = (cur + delta).clamp(15, 60) as u8;
+                self.profile.save();
+                self.input.set_bindings(self.profile.controls.clone());
+                self.sound.play_ui_click();
+                self.render_all();
+            }
+            "settings-reset-keys" => {
+                let saved_gp = self.profile.controls.gamepad.clone();
+                self.profile.controls = ControlBindings {
+                    p1: PlayerKeyBindings::p1_default(),
+                    p2: PlayerKeyBindings::p2_default(),
+                    gamepad: saved_gp,
+                    ..ControlBindings::default()
+                };
+                self.rebind_target = None;
+                self.profile.save();
+                self.input.set_bindings(self.profile.controls.clone());
+                self.sound.play_ui_click();
+                self.render_all();
+            }
+            "settings-reset-pad" => {
+                self.profile.controls.gamepad = GamepadBindings::default();
+                self.rebind_target = None;
+                self.profile.save();
+                self.input.set_bindings(self.profile.controls.clone());
+                self.sound.play_ui_click();
+                self.render_all();
+            }
+            "settings-reset-all" => {
+                self.profile.controls = ControlBindings::default();
+                self.rebind_target = None;
+                self.profile.save();
+                self.input.set_bindings(self.profile.controls.clone());
+                self.sound.play_ui_click();
+                self.render_all();
+            }
             _ => {}
         }
     }
@@ -493,6 +617,11 @@ impl App {
                 d.suit_hex = inp.value();
             }
             self.render_all();
+        } else if inp.get_attribute("data-action").as_deref() == Some("settings-toggle-stick") {
+            self.profile.controls.gamepad.use_left_stick = inp.checked();
+            self.profile.save();
+            self.input.set_bindings(self.profile.controls.clone());
+            self.sound.play_ui_click();
         }
     }
 

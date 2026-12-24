@@ -5,12 +5,14 @@ use crate::config::{
     get_rank_tier, next_rank_tier, Difficulty, Direction, FaceConfig, PowerUpType, SuitColor,
     CLASSIC_LEGENDS, FACE_COUNT, GAME_HEIGHT, GAME_WIDTH, MAX_BOMBS, RANK_TIERS, SUIT_PRESETS,
 };
+use crate::custom::QUICK_TAUNTS;
 use crate::game::Game;
+use crate::input::{format_gamepad_button, format_key_code};
 use crate::maps::MapId;
 use crate::renderer::ArenaRenderer;
 
 use super::dom::{draw_canvas_centered, draw_canvas_fit, escape_html};
-use super::state::{LabDraft, RosterItemDom};
+use super::state::{LabDraft, RebindTarget, RosterItemDom};
 use super::App;
 
 impl App {
@@ -30,6 +32,23 @@ impl App {
             ((suit.primary[1] as f32) * 0.62) as u8,
             ((suit.primary[2] as f32) * 0.62) as u8,
         );
+        let pad_count = self.input.connected_pads.len();
+        let pad_hint = if pad_count > 0 {
+            format!(" · {pad_count} Gamepad{} Ready", if pad_count == 1 { "" } else { "s" })
+        } else {
+            String::new()
+        };
+        let b = &self.profile.controls;
+        let controls_summary = format!(
+            "{}/{}/{}/{} Move | {}: Bomb | {}: Chat | {}: Pause{pad_hint}",
+            format_key_code(&b.p1.up),
+            format_key_code(&b.p1.down),
+            format_key_code(&b.p1.left),
+            format_key_code(&b.p1.right),
+            format_key_code(&b.p1.bomb),
+            format_key_code(&b.chat),
+            format_key_code(&b.pause),
+        );
 
         body.set_inner_html(&format!(
             r##"
@@ -38,7 +57,7 @@ impl App {
                 <img src="./assets/images/classic-logo.svg" alt="TESLATRON" class="title-logo-img" />
                 <div class="title-banner-meta">
                   <div><strong>Ninja Games Classic Arcade</strong> · Est. 2000</div>
-                  <div>4 Classic Arenas · 35,937 Face Combos · 100% Rust/WASM</div>
+                  <div>4 Classic + 4 Modern Arenas · Gamepad &amp; Hotkey Support · 100% Rust/WASM</div>
                 </div>
               </div>
 
@@ -53,9 +72,10 @@ impl App {
                       <button type="button" class="btn-arcade-green" data-action="quick-match">
                         QUICK 4P MATCH &raquo;
                       </button>
-                      <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="lab">
-                        CHARACTER LAB
-                      </button>
+                      <div class="title-menu-row">
+                        <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="lab">CHARACTER LAB</button>
+                        <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="settings">SETTINGS</button>
+                      </div>
                       <div class="title-menu-row">
                         <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="manual">HOW TO PLAY</button>
                         <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="about">HALL OF FAME</button>
@@ -96,7 +116,7 @@ impl App {
               </div>
 
               <div class="title-controls-bar">
-                <span><strong>Controls:</strong> Arrows / WASD Move &nbsp;|&nbsp; Space: Plant Bomb &nbsp;|&nbsp; Enter: Speech Bubble &nbsp;|&nbsp; P / Esc: Pause</span>
+                <span><strong>Controls:</strong> {controls_summary}</span>
                 <span>Target: <strong>Tesla God</strong> (2250+ pts)</span>
               </div>
             </div>
@@ -110,6 +130,7 @@ impl App {
             kos = kos,
             gw = GAME_WIDTH,
             gh = GAME_HEIGHT,
+            controls_summary = escape_html(&controls_summary),
         ));
 
         if let Some(fc) = self
@@ -456,7 +477,10 @@ impl App {
               </div>
 
               <div class="lobby-footer-bar">
-                <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="title">&laquo; Title Screen</button>
+                <div class="lobby-footer-left">
+                  <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="title">&laquo; Title Screen</button>
+                  <button type="button" class="btn-arcade-secondary" data-action="nav" data-val="settings">Settings &amp; Controls</button>
+                </div>
                 <button type="button" class="btn-arcade-primary" data-action="start-match" {dis}>START GAME &raquo;</button>
               </div>
             </div>
@@ -468,7 +492,7 @@ impl App {
                 ""
             },
             p2_btn = if has_open && !has_p2 {
-                r#"<button type="button" class="btn-mini" data-action="lobby-add-p2">+ Local P2 (WASD)</button>"#
+                r#"<button type="button" class="btn-mini" data-action="lobby-add-p2">+ Local P2 (Keys/Pad)</button>"#
             } else {
                 ""
             },
@@ -1178,6 +1202,292 @@ impl App {
                     }
                 }
             }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // SCREEN 7: [CUSTOM FEATURE] SETTINGS & CONTROLS (CONTROLLERS + HOTKEYS)
+    // -------------------------------------------------------------------------
+    pub(super) fn render_settings_screen(&mut self, body: &Element) {
+        let cfg = &self.profile.controls;
+        let gp = &cfg.gamepad;
+
+        let rebind_banner = match &self.rebind_target {
+            Some(RebindTarget::Keyboard(_)) => {
+                r#"<div class="rebind-banner"><strong>Listening for keyboard key...</strong> Press any key to bind, or press <strong>ESC</strong> to cancel.</div>"#
+            }
+            Some(RebindTarget::Gamepad(_)) => {
+                r#"<div class="rebind-banner"><strong>Listening for controller button...</strong> Press any button on any connected controller, or press <strong>ESC</strong> to cancel.</div>"#
+            }
+            None => "",
+        };
+
+        let key_btn = |slot: &str, code: &str| -> String {
+            let active = matches!(&self.rebind_target, Some(RebindTarget::Keyboard(s)) if s == slot);
+            let cls = if active { "hotkey-btn listening" } else { "hotkey-btn" };
+            let lbl = if active {
+                "Press key...".to_string()
+            } else {
+                format_key_code(code)
+            };
+            format!(
+                r#"<button type="button" class="{cls}" data-action="rebind-key" data-val="{slot}">{}</button>"#,
+                escape_html(&lbl)
+            )
+        };
+
+        let pad_btn = |slot: &str, btn_idx: u16| -> String {
+            let active = matches!(&self.rebind_target, Some(RebindTarget::Gamepad(s)) if s == slot);
+            let cls = if active { "hotkey-btn listening" } else { "hotkey-btn" };
+            let lbl = if active {
+                "Press button...".to_string()
+            } else {
+                format_gamepad_button(btn_idx)
+            };
+            format!(
+                r#"<button type="button" class="{cls}" data-action="rebind-pad" data-val="{slot}">{}</button>"#,
+                escape_html(&lbl)
+            )
+        };
+
+        let pad_rows_html = self.render_detected_controllers_html();
+        let pad_count = self.input.connected_pads.len();
+        let pad_count_lbl = if pad_count == 0 {
+            "0 connected".to_string()
+        } else if pad_count == 1 {
+            "1 controller connected".to_string()
+        } else {
+            format!("{pad_count} controllers connected")
+        };
+
+        body.set_inner_html(&format!(
+            r##"
+            <div class="applet-subscreen">
+              <div class="applet-toolbar">
+                <h2>Settings &amp; Controls <span class="custom-tag">CUSTOM</span></h2>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button type="button" class="btn-mini" data-action="settings-reset-all">Reset All Defaults</button>
+                  <button type="button" class="btn-mini" data-action="nav" data-val="lobby">Match Lobby</button>
+                  <button type="button" class="btn-mini" data-action="nav" data-val="title">&laquo; Title Screen</button>
+                </div>
+              </div>
+
+              {rebind_banner}
+
+              <div class="settings-grid">
+                <div class="settings-col">
+                  <div class="applet-panel">
+                    <div class="applet-panel-head">
+                      <span>Connected Controllers (All Gamepads)</span>
+                      <span class="head-sub" id="settings-pad-count">{pad_count_lbl}</span>
+                    </div>
+                    <div class="applet-panel-body">
+                      <div class="pad-list" id="settings-pads-list">{pad_rows_html}</div>
+                      <div class="pad-options-row">
+                        <label class="pad-opt-check">
+                          <input type="checkbox" data-action="settings-toggle-stick" {stick_chk} />
+                          <span>Use Left Analog Stick</span>
+                        </label>
+                        <div class="pad-deadzone-box">
+                          <span>Deadzone: <strong>{dz}%</strong></span>
+                          <button type="button" class="btn-mini" data-action="settings-deadzone" data-val="-5" title="Decrease Deadzone">-</button>
+                          <button type="button" class="btn-mini" data-action="settings-deadzone" data-val="5" title="Increase Deadzone">+</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="applet-panel">
+                    <div class="applet-panel-head">
+                      <span>Controller Button Bindings</span>
+                      <button type="button" class="btn-mini" data-action="settings-reset-pad" style="padding:0 6px; font-size:10px;">Reset Pad</button>
+                    </div>
+                    <div class="applet-panel-body">
+                      <div class="hotkey-grid-2">
+                        <div class="hotkey-item"><span>Plant Bomb</span>{gp_bomb}</div>
+                        <div class="hotkey-item"><span>Alt Bomb</span>{gp_alt_bomb}</div>
+                        <div class="hotkey-item"><span>Pause Match</span>{gp_pause}</div>
+                        <div class="hotkey-item"><span>Quick Taunt</span>{gp_taunt}</div>
+                        <div class="hotkey-item"><span>D-Pad Up</span>{gp_up}</div>
+                        <div class="hotkey-item"><span>D-Pad Down</span>{gp_down}</div>
+                        <div class="hotkey-item"><span>D-Pad Left</span>{gp_left}</div>
+                        <div class="hotkey-item"><span>D-Pad Right</span>{gp_right}</div>
+                      </div>
+                      <p class="settings-hint">Works with Xbox, PlayStation, Switch, 8BitDo &amp; generic USB/Bluetooth controllers. Click any button slot, then press any button on your controller.</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="settings-col">
+                  <div class="applet-panel">
+                    <div class="applet-panel-head">
+                      <span>Keyboard Movement &amp; Bomb Hotkeys</span>
+                      <button type="button" class="btn-mini" data-action="settings-reset-keys" style="padding:0 6px; font-size:10px;">Reset Keys</button>
+                    </div>
+                    <div class="applet-panel-body">
+                      <table class="hotkey-table">
+                        <thead>
+                          <tr>
+                            <th>Action</th>
+                            <th>P1 Primary</th>
+                            <th>P2 / P1 Alt</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr><td>Move Up</td><td>{p1_up}</td><td>{p2_up}</td></tr>
+                          <tr><td>Move Down</td><td>{p1_down}</td><td>{p2_down}</td></tr>
+                          <tr><td>Move Left</td><td>{p1_left}</td><td>{p2_left}</td></tr>
+                          <tr><td>Move Right</td><td>{p1_right}</td><td>{p2_right}</td></tr>
+                          <tr><td>Plant Bomb</td><td>{p1_bomb}</td><td>{p2_bomb}</td></tr>
+                        </tbody>
+                      </table>
+                      <p class="settings-hint">In Solo play, both P1 Primary and P1 Alt work together with equal priority. In Local 2P, P1 uses the left column and P2 uses the right column.</p>
+                    </div>
+                  </div>
+
+                  <div class="applet-panel">
+                    <div class="applet-panel-head">
+                      <span>Utility, Quick Taunts &amp; Audio</span>
+                      <span class="head-sub">Saved automatically</span>
+                    </div>
+                    <div class="applet-panel-body">
+                      <div class="hotkey-grid-2">
+                        <div class="hotkey-item"><span>In-Game Chat</span>{k_chat}</div>
+                        <div class="hotkey-item"><span>Pause Match</span>{k_pause}</div>
+                        <div class="hotkey-item"><span>Mute SFX</span>{k_mute}</div>
+                        <div class="hotkey-item"><span>Retro Audio</span>
+                          <button type="button" class="hotkey-btn" data-action="toggle-sfx">{sfx_state}</button>
+                        </div>
+                        <div class="hotkey-item"><span>Taunt 1 ({t0_txt})</span>{k_t0}</div>
+                        <div class="hotkey-item"><span>Taunt 2 ({t1_txt})</span>{k_t1}</div>
+                        <div class="hotkey-item"><span>Taunt 3 ({t2_txt})</span>{k_t2}</div>
+                        <div class="hotkey-item"><span>Taunt 4 ({t3_txt})</span>{k_t3}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            "##,
+            rebind_banner = rebind_banner,
+            pad_count_lbl = escape_html(&pad_count_lbl),
+            pad_rows_html = pad_rows_html,
+            stick_chk = if gp.use_left_stick { "checked" } else { "" },
+            dz = gp.deadzone_pct,
+            gp_bomb = pad_btn("gp_bomb", gp.bomb_btn),
+            gp_alt_bomb = pad_btn("gp_alt_bomb", gp.alt_bomb_btn),
+            gp_pause = pad_btn("gp_pause", gp.pause_btn),
+            gp_taunt = pad_btn("gp_taunt", gp.taunt_btn),
+            gp_up = pad_btn("gp_up", gp.dpad_up),
+            gp_down = pad_btn("gp_down", gp.dpad_down),
+            gp_left = pad_btn("gp_left", gp.dpad_left),
+            gp_right = pad_btn("gp_right", gp.dpad_right),
+            p1_up = key_btn("p1_up", &cfg.p1.up),
+            p1_down = key_btn("p1_down", &cfg.p1.down),
+            p1_left = key_btn("p1_left", &cfg.p1.left),
+            p1_right = key_btn("p1_right", &cfg.p1.right),
+            p1_bomb = key_btn("p1_bomb", &cfg.p1.bomb),
+            p2_up = key_btn("p2_up", &cfg.p2.up),
+            p2_down = key_btn("p2_down", &cfg.p2.down),
+            p2_left = key_btn("p2_left", &cfg.p2.left),
+            p2_right = key_btn("p2_right", &cfg.p2.right),
+            p2_bomb = key_btn("p2_bomb", &cfg.p2.bomb),
+            k_chat = key_btn("chat", &cfg.chat),
+            k_pause = key_btn("pause", &cfg.pause),
+            k_mute = key_btn("mute", &cfg.mute),
+            sfx_state = if self.sound.enabled { "SFX: ON" } else { "SFX: OFF" },
+            t0_txt = QUICK_TAUNTS[0],
+            t1_txt = QUICK_TAUNTS[1],
+            t2_txt = QUICK_TAUNTS[2],
+            t3_txt = QUICK_TAUNTS[3],
+            k_t0 = key_btn("taunt_0", &cfg.taunts[0]),
+            k_t1 = key_btn("taunt_1", &cfg.taunts[1]),
+            k_t2 = key_btn("taunt_2", &cfg.taunts[2]),
+            k_t3 = key_btn("taunt_3", &cfg.taunts[3]),
+        ));
+    }
+
+    pub(super) fn render_detected_controllers_html(&self) -> String {
+        if self.input.connected_pads.is_empty() {
+            return r##"<div class="pad-empty-box"><strong>No controllers detected yet.</strong><br/>Connect any USB or Bluetooth controller (Xbox, PlayStation, Switch, 8BitDo, or generic gamepad) and <strong>press any button on it</strong> to wake browser detection.</div>"##.to_string();
+        }
+        let gp = &self.profile.controls.gamepad;
+        let mut html = String::new();
+        for pad in &self.input.connected_pads {
+            let is_p1 = gp.p1_pad == Some(pad.index);
+            let is_p2 = gp.p2_pad == Some(pad.index);
+            let is_auto = !is_p1 && !is_p2;
+            let live_dir = match pad.direction(gp) {
+                Some(Direction::Up) => "Dir: ↑",
+                Some(Direction::Down) => "Dir: ↓",
+                Some(Direction::Left) => "Dir: ←",
+                Some(Direction::Right) => "Dir: →",
+                None => "Dir: ·",
+            };
+            let active_btns = pad.active_buttons();
+            let btns_lbl = if active_btns.is_empty() {
+                "Idle".to_string()
+            } else {
+                active_btns
+                    .iter()
+                    .take(4)
+                    .map(|b| format!("B{b}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let mapping_lbl = if pad.mapping.is_empty() {
+                "generic"
+            } else {
+                pad.mapping.as_str()
+            };
+            html.push_str(&format!(
+                r##"
+                <div class="pad-card">
+                  <div class="pad-card-top">
+                    <span class="pad-card-name"><strong>#{slot}</strong> {name}</span>
+                    <span class="pad-map-tag">{mapping} · {nb}B/{na}A</span>
+                  </div>
+                  <div class="pad-card-bottom">
+                    <span class="pad-live-readout">{live_dir} | {btns_lbl}</span>
+                    <div class="pad-assign-group">
+                      <button type="button" class="btn-mini {c_auto}" data-action="settings-pad-assign" data-val="{idx}:auto">Auto</button>
+                      <button type="button" class="btn-mini {c_p1}" data-action="settings-pad-assign" data-val="{idx}:p1">P1</button>
+                      <button type="button" class="btn-mini {c_p2}" data-action="settings-pad-assign" data-val="{idx}:p2">P2</button>
+                    </div>
+                  </div>
+                </div>
+                "##,
+                slot = pad.index + 1,
+                name = escape_html(&pad.short_name()),
+                mapping = escape_html(mapping_lbl),
+                nb = pad.buttons_pressed.len(),
+                na = pad.axes.len(),
+                live_dir = live_dir,
+                btns_lbl = escape_html(&btns_lbl),
+                idx = pad.index,
+                c_auto = if is_auto { "selected" } else { "" },
+                c_p1 = if is_p1 { "selected" } else { "" },
+                c_p2 = if is_p2 { "selected" } else { "" },
+            ));
+        }
+        html
+    }
+
+    /// Lightweight live update for the Settings controller tester list (avoids full screen re-renders).
+    pub(super) fn refresh_settings_controllers_dom(&self) {
+        if let Some(el) = self.doc.get_element_by_id("settings-pads-list") {
+            el.set_inner_html(&self.render_detected_controllers_html());
+        }
+        if let Some(cnt) = self.doc.get_element_by_id("settings-pad-count") {
+            let n = self.input.connected_pads.len();
+            let lbl = if n == 0 {
+                "0 connected".to_string()
+            } else if n == 1 {
+                "1 controller connected".to_string()
+            } else {
+                format!("{n} controllers connected")
+            };
+            cnt.set_text_content(Some(&lbl));
         }
     }
 }
