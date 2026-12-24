@@ -20,7 +20,6 @@ pub const NAMEPLATE_SECONDS: f64 = 2.8;
 pub const BOMB_FUSE: f64 = 2.5;
 pub const CHAIN_DELAY: f64 = 0.065;
 pub const EXPLOSION_DURATION: f64 = 0.52;
-pub const INVULNERABILITY_DURATION: f64 = 1.75;
 pub const HURT_ZAP_DURATION: f64 = 0.60;
 pub const DEATH_ANIM_DURATION: f64 = 0.80;
 pub const BLOCK_POP_DURATION: f64 = 0.38;

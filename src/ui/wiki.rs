@@ -316,7 +316,7 @@ impl App {
               </tr>
               <tr>
                 <td><strong>Hearts &amp; Damage</strong></td>
-                <td>Start with <strong>3 Hearts</strong> (max <strong>{max_l}</strong>). Blast hits trigger an electric zap, brief crackling static invulnerability, and a shrinking HUD heart pop.</td>
+                <td>Start with <strong>3 Hearts</strong> (max <strong>{max_l}</strong>). Blast hits trigger an electric zap stun and a shrinking HUD heart pop; follow-up blasts can hit again while stunned and reset the stun.</td>
               </tr>
               <tr>
                 <td><strong>Tesla Bombs</strong></td>

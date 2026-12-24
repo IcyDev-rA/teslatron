@@ -2,8 +2,7 @@ use crate::bot_ai::{BotPlanner, DangerMap};
 use crate::config::{
     bot_face_preset, default_seat_suit, Difficulty, Direction, PowerUpType, Tile,
     BOMB_PASS_THROUGH_DIST, CORNER_ASSIST, COUNTDOWN_SECONDS, GO_DISPLAY_SECONDS, GRID_H, GRID_W,
-    HALF_TILE_GLITCH_TOL, HURT_ZAP_DURATION, INVULNERABILITY_DURATION, MATCH_DURATION,
-    NAMEPLATE_SECONDS, SPAWN_POINTS,
+    HALF_TILE_GLITCH_TOL, HURT_ZAP_DURATION, MATCH_DURATION, NAMEPLATE_SECONDS, SPAWN_POINTS,
 };
 // [CUSTOM FEATURE] Isolated custom ruleset, Bomb Kick, callouts, bot banter & match awards
 use crate::custom::{self, BotBanterKind, CustomMatchState, CustomRules};
@@ -540,7 +539,6 @@ impl Game {
         if !crushed.is_empty() {
             for victim_idx in crushed {
                 self.players[victim_idx].lives = 1;
-                self.players[victim_idx].invuln_timer = 0.0;
                 self.apply_damage(victim_idx, None);
             }
             self.check_win_condition();
@@ -598,9 +596,6 @@ impl Game {
         for i in 0..self.players.len() {
             if !self.players[i].alive {
                 continue;
-            }
-            if self.players[i].invuln_timer > 0.0 {
-                self.players[i].invuln_timer = (self.players[i].invuln_timer - dt).max(0.0);
             }
             if self.players[i].hurt_flash > 0.0 {
                 self.players[i].hurt_flash = (self.players[i].hurt_flash - dt).max(0.0);
@@ -1156,47 +1151,51 @@ impl Game {
     }
 
     fn update_explosions(&mut self, dt: f64) {
-        let mut hits: Vec<(i32, i32, u32, u64)> = Vec::new();
+        let mut vaporize_tiles: Vec<(i32, i32, u64)> = Vec::new();
+        let mut damage_hits: Vec<(usize, u32)> = Vec::new();
+
         for ex in &mut self.explosions {
             ex.timer -= dt;
             if ex.timer > ex.duration * 0.18 {
                 for &(tx, ty) in &ex.tiles {
-                    hits.push((tx, ty, ex.owner_id, ex.id));
+                    vaporize_tiles.push((tx, ty, ex.id));
+                    for (i, p) in self.players.iter().enumerate() {
+                        if !p.alive || ex.hit_player_ids.contains(&p.id) {
+                            continue;
+                        }
+                        if (p.x - tx as f64).abs() < 0.46 && (p.y - ty as f64).abs() < 0.46 {
+                            ex.hit_player_ids.push(p.id);
+                            damage_hits.push((i, ex.owner_id));
+                        }
+                    }
                 }
             }
         }
         self.explosions.retain(|ex| ex.timer > 0.0);
 
-        for (tx, ty, owner_id, ex_id) in hits {
+        for (tx, ty, ex_id) in vaporize_tiles {
             // Vaporize any power-up touching an active energy beam from any other explosion
             self.powerups
                 .retain(|pu| !(pu.x == tx && pu.y == ty && pu.origin_explosion_id != Some(ex_id)));
+        }
 
-            for i in 0..self.players.len() {
-                if !self.players[i].alive {
-                    continue;
-                }
-                if (self.players[i].x - tx as f64).abs() < 0.46
-                    && (self.players[i].y - ty as f64).abs() < 0.46
-                {
-                    self.apply_damage(i, Some(owner_id));
-                }
-            }
+        for (victim_idx, owner_id) in damage_hits {
+            self.apply_damage(victim_idx, Some(owner_id));
         }
     }
 
     fn apply_damage(&mut self, victim_idx: usize, attacker_id: Option<u32>) {
-        if !self.players[victim_idx].alive || self.players[victim_idx].invuln_timer > 0.0 {
+        if !self.players[victim_idx].alive {
             return;
         }
         // Taking damage immediately snaps other players' view back to the true local position
-        // and freezes the player in the electrocuted (zapped) stun state
+        // and freezes (or resets) the player in the electrocuted (zapped) stun state.
+        // No post-hit invulnerability shield: any separate explosion can hit again and reset stun.
         self.players[victim_idx].reset_desync();
         self.players[victim_idx].corner_sliding = false;
         self.players[victim_idx].is_moving = false;
         self.players[victim_idx].walk_phase = 0.0;
         self.players[victim_idx].lives = self.players[victim_idx].lives.saturating_sub(1);
-        self.players[victim_idx].invuln_timer = INVULNERABILITY_DURATION;
         self.players[victim_idx].hurt_flash = HURT_ZAP_DURATION;
         self.players[victim_idx].heart_pop_timer = 0.42;
 
@@ -2168,7 +2167,6 @@ mod tests {
         game.players[0].x = 6.0;
         game.players[0].y = 5.0;
         game.players[0].lives = 1;
-        game.players[0].invuln_timer = 0.0;
         let mut lethal_bomb = Bomb::new(6, 5, game.players[1].id, 2, &[]);
         lethal_bomb.fuse = 0.001;
         game.bombs.push(lethal_bomb);
@@ -2332,5 +2330,84 @@ mod tests {
             shake.tick(1.0 / 60.0);
         }
         assert!(shake.offset().is_none());
+    }
+
+    #[test]
+    fn stunned_player_takes_repeat_damage_and_resets_stun_on_second_explosion() {
+        let mut seats = demo_seats();
+        seats.truncate(2);
+        seats[0].is_bot = false;
+        seats[0].local_player_index = Some(0);
+        seats[1].is_bot = false;
+        seats[1].local_player_index = Some(1);
+
+        let mut game = Game::new(MapId::Standard, &seats, false, false, Some(99));
+        game.phase = GamePhase::Playing;
+        game.grid.set(6, 5, Tile::Floor);
+        game.players[0].x = 6.0;
+        game.players[0].y = 5.0;
+        game.players[0].lives = 3;
+
+        let idle = PlayerInputState::default();
+
+        // First explosion hits player 0 once across its burn window
+        game.explosions.push(Explosion::new(
+            1,
+            6,
+            5,
+            game.players[1].id,
+            10,
+            vec![(6, 5), (5, 5), (7, 5)],
+            vec![],
+        ));
+        for _ in 0..18 {
+            game.step(1.0 / 60.0, idle, idle);
+        }
+        assert_eq!(
+            game.players[0].lives, 2,
+            "a single explosion must deal exactly 1 heart across its burn frames"
+        );
+        assert!(game.players[0].is_zapped(), "player should still be stunned after 0.30s");
+        let decayed_stun = game.players[0].hurt_flash;
+        assert!(
+            decayed_stun < HURT_ZAP_DURATION - 0.25,
+            "stun timer should have decayed before second blast (got {decayed_stun})"
+        );
+
+        // Second separate explosion hits while player is still stunned -> damages again & resets stun
+        game.explosions.push(Explosion::new(
+            2,
+            6,
+            5,
+            game.players[1].id,
+            20,
+            vec![(6, 5)],
+            vec![],
+        ));
+        game.step(1.0 / 60.0, idle, idle);
+        assert_eq!(
+            game.players[0].lives, 1,
+            "a second explosion must damage a stunned player without post-hit immunity"
+        );
+        assert!(game.players[0].is_zapped());
+        assert!(
+            game.players[0].hurt_flash > HURT_ZAP_DURATION - 0.05,
+            "second hit must reset stun timer back to full HURT_ZAP_DURATION (got {})",
+            game.players[0].hurt_flash
+        );
+
+        // Third separate explosion finishes the stun-locked player
+        game.explosions.push(Explosion::new(
+            3,
+            6,
+            5,
+            game.players[1].id,
+            30,
+            vec![(6, 5)],
+            vec![],
+        ));
+        game.step(1.0 / 60.0, idle, idle);
+        assert_eq!(game.players[0].lives, 0);
+        assert!(!game.players[0].alive);
     }
 }

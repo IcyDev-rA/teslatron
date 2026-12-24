@@ -63,7 +63,6 @@ pub struct Player {
     pub alive: bool,
     pub death_pos: Option<(f64, f64)>,
     pub death_elapsed: f64,
-    pub invuln_timer: f64,
     pub hurt_flash: f64,
     pub heart_pop_timer: f64,
     pub eliminations: u32,
@@ -109,7 +108,6 @@ impl Player {
             alive: true,
             death_pos: None,
             death_elapsed: 0.0,
-            invuln_timer: 0.0,
             hurt_flash: 0.0,
             heart_pop_timer: 0.0,
             eliminations: 0,
@@ -188,11 +186,6 @@ impl Player {
     pub fn death_frame(&self) -> usize {
         let p = (self.death_elapsed / DEATH_ANIM_DURATION).clamp(0.0, 1.0);
         ((p * 4.0).floor() as usize).min(4)
-    }
-
-    /// True during post-zap invulnerability when crackling cyan static sparks surround the suit.
-    pub fn is_invuln_sparking(&self) -> bool {
-        self.invuln_timer > 0.0 && self.hurt_flash <= 0.0
     }
 }
 
@@ -296,6 +289,9 @@ pub struct Explosion {
     pub seed: u32,
     pub tiles: Vec<(i32, i32)>,
     pub rays: Vec<ExplosionRay>,
+    /// Player IDs already damaged by this specific explosion (prevents multi-tick double-hits
+    /// from one bomb while allowing separate/chained bombs to stun-lock immediately).
+    pub hit_player_ids: Vec<u32>,
 }
 
 impl Explosion {
@@ -318,6 +314,7 @@ impl Explosion {
             seed,
             tiles,
             rays,
+            hit_player_ids: Vec::new(),
         }
     }
 
