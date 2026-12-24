@@ -1257,9 +1257,9 @@ impl App {
                 <div class="ingame-end-actions" id="ingame-end-actions">
                   <div class="end-match-summary" id="end-match-summary"></div>
                   <div class="end-match-btn-row">
-                    <button type="button" class="btn-arcade-secondary" data-action="say-gg">Say GG!</button>
                     <button type="button" class="btn-arcade-primary" data-action="rematch">Rematch &raquo;</button>
                     <button type="button" class="btn-arcade-secondary" data-action="exit-to-lobby">Back to Lobby</button>
+                    <button type="button" class="btn-arcade-secondary" data-action="say-gg">Say GG!</button>
                   </div>
                 </div>
               </div>
