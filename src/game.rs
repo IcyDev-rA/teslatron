@@ -1,8 +1,9 @@
 use crate::bot_ai::{BotPlanner, DangerMap};
 use crate::config::{
-    bot_face_preset, default_seat_suit, Difficulty, Direction, PowerUpType, Tile, CORNER_ASSIST,
-    COUNTDOWN_SECONDS, GO_DISPLAY_SECONDS, GRID_H, GRID_W, HALF_TILE_GLITCH_TOL, HITBOX_RADIUS,
-    HURT_ZAP_DURATION, INVULNERABILITY_DURATION, MATCH_DURATION, NAMEPLATE_SECONDS, SPAWN_POINTS,
+    bot_face_preset, default_seat_suit, Difficulty, Direction, PowerUpType, Tile,
+    BOMB_PASS_THROUGH_DIST, CORNER_ASSIST, COUNTDOWN_SECONDS, GO_DISPLAY_SECONDS, GRID_H, GRID_W,
+    HALF_TILE_GLITCH_TOL, HITBOX_RADIUS, HURT_ZAP_DURATION, INVULNERABILITY_DURATION,
+    MATCH_DURATION, NAMEPLATE_SECONDS, SPAWN_POINTS,
 };
 // [CUSTOM FEATURE] Isolated custom ruleset, Bomb Kick, callouts, bot banter & match awards
 use crate::custom::{self, BotBanterKind, CustomMatchState, CustomRules};
@@ -736,10 +737,10 @@ impl Game {
         let min_y = cy - r;
         let max_y = cy + r;
 
-        if min_x < -0.48
-            || max_x > (GRID_W as f64) - 0.52
-            || min_y < -0.48
-            || max_y > (GRID_H as f64) - 0.52
+        if min_x < -0.49
+            || max_x > (GRID_W as f64) - 0.51
+            || min_y < -0.49
+            || max_y > (GRID_H as f64) - 0.51
         {
             return true;
         }
@@ -989,12 +990,16 @@ impl Game {
             }
             let bx = self.bombs[i].x as f64;
             let by = self.bombs[i].y as f64;
-            // Threshold 0.85 exceeds 0.5 + HITBOX_RADIUS (0.84) so players never snag stepping off their own bomb
+            // Exceeds 0.5 + HITBOX_RADIUS so players never snag stepping off their own bomb
             self.bombs[i].pass_through_ids.retain(|&pid| {
                 self.players
                     .iter()
                     .find(|p| p.id == pid)
-                    .map(|p| p.alive && (p.x - bx).abs() < 0.85 && (p.y - by).abs() < 0.85)
+                    .map(|p| {
+                        p.alive
+                            && (p.x - bx).abs() < BOMB_PASS_THROUGH_DIST
+                            && (p.y - by).abs() < BOMB_PASS_THROUGH_DIST
+                    })
                     .unwrap_or(false)
             });
 
@@ -1551,7 +1556,8 @@ mod tests {
         game.grid.set(3, 0, Tile::Floor);
 
         // Position player 1 precisely on the half-tile Y seam (0.50) flush against the block
-        game.players[0].x = 1.178;
+        let flush_x = 1.0 + (0.5 - HITBOX_RADIUS) - 0.002;
+        game.players[0].x = flush_x;
         game.players[0].y = 0.50;
         game.players[0].reset_desync();
         let start_x = game.players[0].x;
@@ -1700,6 +1706,7 @@ mod tests {
             plant_bomb: false,
         };
         let idle = PlayerInputState::default();
+        let flush_x = (0.5 - HITBOX_RADIUS) - 0.002;
 
         // 1. Precise half-tile (y = 0.50) at a corner (1,0)=Floor, (1,1)=Wall triggers glitch cleanly
         let mut game = Game::new(MapId::Standard, &seats, false, false, Some(33));
@@ -1708,18 +1715,18 @@ mod tests {
         game.grid.set(0, 1, Tile::Floor);
         game.grid.set(1, 0, Tile::Floor);
         game.grid.set(1, 1, Tile::Wall);
-        game.players[0].x = 0.178;
+        game.players[0].x = flush_x;
         game.players[0].y = 0.50;
         game.players[0].reset_desync();
         for _ in 0..20 {
             game.step(1.0 / 60.0, walk_right, idle);
         }
         assert!(game.players[0].desync_active, "precise y=0.50 on corner should trigger glitch");
-        assert!((game.players[0].x - 0.178).abs() < 0.01);
+        assert!((game.players[0].x - flush_x).abs() < 0.01);
         assert!(game.players[0].perceived_pos().0 > 1.0);
 
-        // 2. Pushing dead-center into a wall (y = 1.0) must stop cleanly with NO shadow
-        game.players[0].x = 0.178;
+        // 2. Pushing dead-center into a wall (y = 1.0) stops cleanly with proper clearance and NO shadow
+        game.players[0].x = 0.0;
         game.players[0].y = 1.0;
         game.players[0].reset_desync();
         for _ in 0..20 {
@@ -1729,9 +1736,14 @@ mod tests {
                 "pushing dead-center into wall must never show shadow"
             );
         }
+        assert!(
+            game.players[0].x <= 0.06,
+            "robot should stop cleanly before clipping into wall (got x={:.3})",
+            game.players[0].x
+        );
 
         // 3. Bots must never trigger the half-tile desync shadow
-        game.players[1].x = 0.178;
+        game.players[1].x = flush_x;
         game.players[1].y = 0.50;
         game.players[1].reset_desync();
         assert!(!game.is_half_tile_into_block(1, Direction::Right));

@@ -35,7 +35,9 @@ pub const START_SPEED_LVL: u8 = 1;
 pub const MAX_SPEED_LVL: u8 = 7;
 pub const BASE_SPEED: f64 = 3.65;
 pub const SPEED_STEP: f64 = 0.42;
-pub const HITBOX_RADIUS: f64 = 0.32;
+pub const HITBOX_RADIUS: f64 = 0.45;
+/// Distance from a freshly planted bomb's tile center within which its owner can step off without snagging.
+pub const BOMB_PASS_THROUGH_DIST: f64 = 0.5 + HITBOX_RADIUS + 0.02;
 pub const CORNER_ASSIST: f64 = 0.72;
 /// Precise tolerance around a half-tile seam (0.5 ± tol) required to trigger the classic half-tile block walk glitch.
 pub const HALF_TILE_GLITCH_TOL: f64 = 0.045;

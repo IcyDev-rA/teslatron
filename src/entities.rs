@@ -1,7 +1,8 @@
 use crate::config::{
-    Difficulty, Direction, FaceConfig, PowerUpType, SuitColor, BASE_SPEED, BOMB_FUSE, CHAIN_DELAY,
-    DEATH_ANIM_DURATION, EXPLOSION_DURATION, MAX_BOMBS, MAX_LIVES, MAX_RANGE, MAX_SPEED_LVL,
-    SPEED_STEP, START_BOMBS, START_LIVES, START_RANGE, START_SPEED_LVL,
+    Difficulty, Direction, FaceConfig, PowerUpType, SuitColor, BASE_SPEED, BOMB_FUSE,
+    BOMB_PASS_THROUGH_DIST, CHAIN_DELAY, DEATH_ANIM_DURATION, EXPLOSION_DURATION, MAX_BOMBS,
+    MAX_LIVES, MAX_RANGE, MAX_SPEED_LVL, SPEED_STEP, START_BOMBS, START_LIVES, START_RANGE,
+    START_SPEED_LVL,
 };
 
 #[derive(Debug, Clone)]
@@ -214,7 +215,11 @@ impl Bomb {
     pub fn new(x: i32, y: i32, owner_id: u32, range: u8, players: &[Player]) -> Self {
         let pass_through_ids = players
             .iter()
-            .filter(|p| p.alive && (p.x - x as f64).abs() < 0.85 && (p.y - y as f64).abs() < 0.85)
+            .filter(|p| {
+                p.alive
+                    && (p.x - x as f64).abs() < BOMB_PASS_THROUGH_DIST
+                    && (p.y - y as f64).abs() < BOMB_PASS_THROUGH_DIST
+            })
             .map(|p| p.id)
             .collect();
         Self {
