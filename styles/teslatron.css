@@ -413,12 +413,17 @@ input[type="checkbox"]:checked::after {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-shrink: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
   white-space: nowrap;
 }
 
 .xp-status-applet {
   color: #000000;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .xp-status-sep {
@@ -434,13 +439,13 @@ input[type="checkbox"]:checked::after {
   justify-content: flex-end;
   gap: 6px;
   min-width: 0;
-  flex: 1;
+  flex-shrink: 0;
 }
 
 .xp-status-pane {
   padding: 0 4px;
   color: #201e19;
-  min-width: 0;
+  max-width: 56vw;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -454,7 +454,7 @@ impl App {
         }
 
         let rank_tier = get_rank_tier(self.profile.stats.rating);
-        let (win_title, doc_title, status_right) = match self.view {
+        let (win_title, doc_title, status_left, status_right) = match self.view {
             View::Title => (
                 "Teslatron — Ninja Games".to_string(),
                 "Teslatron | Title Screen",
@@ -465,21 +465,25 @@ impl App {
                     self.profile.stats.wins,
                     self.profile.stats.eliminations
                 ),
+                String::new(),
             ),
             View::Lobby => (
                 format!("Teslatron — Match Lobby ({})", self.room.vote_summary_label()),
                 "Teslatron | Lobby",
-                "Vote for a map (0 votes = Random) · Click bot faces/colors to edit".to_string(),
+                "START GAME when ready".to_string(),
+                String::new(),
             ),
             View::Lab => (
                 "Teslatron — Character Lab".to_string(),
                 "Teslatron | Character Lab",
                 "33 × 33 × 33 Face Slicer + Live RGB Suit Paint".to_string(),
+                String::new(),
             ),
             View::Manual => (
                 "Teslatron — How to Play".to_string(),
                 "Teslatron | How to Play",
                 "Arrows/WASD Move · Space Bomb · Enter Chat · P Pause".to_string(),
+                String::new(),
             ),
             View::About => (
                 "Teslatron — Hall of Fame & Ranks".to_string(),
@@ -488,17 +492,20 @@ impl App {
                     "Arena Rating: {} pts · Rank: {}",
                     self.profile.stats.rating, rank_tier.title
                 ),
+                String::new(),
             ),
             View::Settings => (
                 "Teslatron — Settings & Controls".to_string(),
                 "Teslatron | Settings & Controls",
                 "Customize Keyboard Hotkeys & All Connected Gamepads · Saved Automatically"
                     .to_string(),
+                String::new(),
             ),
             View::Wiki => (
                 format!("Teslatron Wiki — {}", self.wiki_section.title()),
                 "Teslatron | Wiki & History",
                 "Ninja Games (Gothenburg, Sweden) · Historical Archive & Credits".to_string(),
+                String::new(),
             ),
             View::InGame => {
                 // [CUSTOM FEATURE] Surface active custom mutators, Modern map badge, & custom hotkeys
@@ -516,6 +523,7 @@ impl App {
                 (
                     "Game".to_string(),
                     "Teslatron | Game",
+                    "Java Applet Window".to_string(),
                     format!(
                         "{}{map_era}{rules_tag} · {} bomb · {} chat · {} pause",
                         self.room.map_id.name(),
@@ -547,6 +555,14 @@ impl App {
             ROBOT_LOGO_SVG
         };
         let clock_str = now_time_string();
+        let status_right_html = if status_right.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r#"<div class="xp-status-sep" aria-hidden="true"></div><span class="xp-status-pane">{}</span>"#,
+                escape_html(&status_right)
+            )
+        };
 
         self.root.set_inner_html(&format!(
             r##"
@@ -569,11 +585,10 @@ impl App {
 
                   <div class="xp-statusbar">
                     <div class="xp-status-left">
-                      <span class="xp-status-applet">Java Applet Window</span>
+                      <span class="xp-status-applet">{status_left}</span>
                     </div>
-                    <div class="xp-status-sep" aria-hidden="true"></div>
                     <div class="xp-status-right">
-                      <span class="xp-status-pane">{status_right}</span>
+                      {status_right_html}
                       <button type="button" class="{pad_badge_cls}" id="xp-pad-badge" data-action="nav" data-val="settings" title="Settings &amp; Connected Controllers">{pad_badge_lbl}</button>
                       <button type="button" class="xp-sfx-btn" id="xp-sfx-btn" data-action="toggle-sfx" title="Toggle Retro Web Audio SFX">
                         {spk} <span>{sfx_lbl}</span>
@@ -608,11 +623,12 @@ impl App {
             min_svg = XP_MIN_SVG,
             max_svg = XP_MAX_SVG,
             close_svg = XP_CLOSE_SVG,
+            status_left = escape_html(&status_left),
+            status_right_html = status_right_html,
             pad_badge_cls = pad_badge_cls,
             pad_badge_lbl = pad_badge_lbl,
             spk = speaker_icon_svg(sound_on),
             sfx_lbl = if sound_on { "SFX: ON" } else { "SFX: OFF" },
-            status_right = escape_html(&status_right),
             grip_svg = XP_RESIZE_GRIP_SVG,
             start_flag = XP_START_FLAG_SVG,
             clock_str = escape_html(&clock_str),

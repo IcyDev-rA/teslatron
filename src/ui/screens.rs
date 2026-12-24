@@ -137,7 +137,7 @@ impl App {
                 <img src="./assets/images/classic-logo.svg" alt="TESLATRON" class="title-logo-img" />
                 <div class="title-banner-meta">
                   <div><strong>Ninja Games Classic Arcade</strong> · Est. 2000</div>
-                  <div>4 Classic + 4 Modern Arenas · Gamepad &amp; Hotkey Support · 100% Rust/WASM</div>
+                  <div>4 Classic + 4 Modern Arenas · 35,937 Faces · Controller Ready</div>
                 </div>
               </div>
 
