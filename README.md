@@ -17,29 +17,31 @@ A **100% Rust + WebAssembly** browser restoration of the early-2000s Ninja Games
 
 ## Quick Start
 
-Prebuilt WebAssembly is committed in `pkg/`. Serve the repository with any static server:
+Prebuilt WebAssembly is committed in `pkg/`. Launch a local server and open the game in your browser:
 
-```bash
-python3 -m http.server 5173
-```
+- **Windows**: double-click `launch.bat` (or run `.\launch.bat`)
+- **Linux / macOS**: run `./launch.sh`
 
-Open `http://localhost:5173`.
+*(Pass an optional port as an argument, e.g. `./launch.sh 8080` or `.\launch.bat 8080`; defaults to `5173`.)*
 
 ## Build & Test
 
-Requires Rust (`rustup target add wasm32-unknown-unknown`) and `wasm-bindgen-cli`:
+Requires Rust (`rustup target add wasm32-unknown-unknown`) and `wasm-bindgen-cli` (`cargo install wasm-bindgen-cli --version 0.2.130 --locked`):
+
+- **Windows**: double-click `build.bat` (or run `.\build.bat`)
+- **Linux / macOS**: run `./build.sh`
 
 ```bash
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo clippy --target wasm32-unknown-unknown -- -D warnings
-./build.sh
 ```
 
 ## Layout
 
 - `src/` — Engine (`game.rs`, `maps.rs`, `entities.rs`, `bot_ai.rs`, `custom.rs`), rendering/audio/input (`sprites.rs`, `renderer.rs`, `sound.rs`, `input.rs`, `artwork.rs`, `profile.rs`), and XP UI (`ui/`).
 - `styles/teslatron.css` & `index.html` — Windows XP Luna Blue window chrome, taskbar, and WASM loader.
+- `build.sh` / `build.bat` & `launch.sh` / `launch.bat` — Cross-platform build and local server launchers.
 - `assets/` — Embedded lossless sprite sheets (`graphics.rle`, `faces.rle`) and classic Ninja Games logos.
 - `pkg/` — Prebuilt `teslatron_bg.wasm` + JS glue.
 
