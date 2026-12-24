@@ -55,12 +55,16 @@ impl MatchConfig {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ScreenShake {
     pub timer: f64,
+    pub max_duration: f64,
     pub intensity: f64,
 }
 
 impl ScreenShake {
     pub fn trigger(&mut self, duration: f64, amplitude: f64) {
-        self.timer = self.timer.max(duration);
+        if duration > self.timer {
+            self.timer = duration;
+            self.max_duration = duration.max(0.01);
+        }
         self.intensity = self.intensity.max(amplitude);
     }
 
@@ -69,18 +73,20 @@ impl ScreenShake {
             self.timer = (self.timer - dt).max(0.0);
             if self.timer <= 0.0 {
                 self.intensity = 0.0;
+                self.max_duration = 0.0;
             }
         }
     }
 
     pub fn offset(&self, elapsed: f64) -> Option<(f64, f64)> {
-        if self.timer <= 0.0 {
+        if self.timer <= 0.0 || self.max_duration <= 0.0 {
             return None;
         }
-        let amp = self.intensity * (self.timer / 0.16).min(1.0);
+        let progress = (self.timer / self.max_duration).clamp(0.0, 1.0);
+        let amp = self.intensity * progress * progress;
         Some((
-            ((elapsed * 97.0).sin() * amp).round(),
-            ((elapsed * 131.0).cos() * amp).round(),
+            ((elapsed * 62.0).sin() * amp).round(),
+            ((elapsed * 83.0).cos() * amp).round(),
         ))
     }
 }
@@ -1008,8 +1014,8 @@ impl Game {
         self.explosions
             .push(Explosion::new(bx, by, owner_id, seed, tiles, rays));
         if !self.is_preview_demo {
-            let amp = (1.6 + (range as f64) * 0.5).min(4.6);
-            self.shake.trigger(0.16, amp);
+            let amp = (0.7 + (range as f64) * 0.16).min(1.8);
+            self.shake.trigger(0.11, amp);
             self.events.push(GameEvent::PlayExplosion(range));
         }
     }
@@ -1082,7 +1088,7 @@ impl Game {
             }
 
             if !self.is_preview_demo {
-                self.shake.trigger(0.24, 5.2);
+                self.shake.trigger(0.16, 2.2);
                 self.events.push(GameEvent::PlayElimination);
                 let msg = match attacker_name.as_deref() {
                     Some(aname) => format!("{vname} was eliminated by {aname}!"),
