@@ -40,12 +40,23 @@ impl App {
             String::new()
         };
         let b = &self.profile.controls;
+        let move_summary = if b.p1.up == "ArrowUp"
+            && b.p1.down == "ArrowDown"
+            && b.p1.left == "ArrowLeft"
+            && b.p1.right == "ArrowRight"
+        {
+            "Arrows / WASD".to_string()
+        } else {
+            format!(
+                "{}/{}/{}/{}",
+                format_key_code(&b.p1.up),
+                format_key_code(&b.p1.down),
+                format_key_code(&b.p1.left),
+                format_key_code(&b.p1.right),
+            )
+        };
         let controls_summary = format!(
-            "{}/{}/{}/{} Move | {}: Bomb | {}: Chat | {}: Pause{pad_hint}",
-            format_key_code(&b.p1.up),
-            format_key_code(&b.p1.down),
-            format_key_code(&b.p1.left),
-            format_key_code(&b.p1.right),
+            "{move_summary}: Move | {}: Bomb | {}: Chat | {}: Pause{pad_hint}",
             format_key_code(&b.p1.bomb),
             format_key_code(&b.chat),
             format_key_code(&b.pause),
@@ -130,6 +141,10 @@ impl App {
             ("Max Rank: Tesla God!".to_string(), 100)
         };
 
+        let matches_played = self.profile.stats.matches;
+        let win_rate = (wins * 100).checked_div(matches_played).unwrap_or(0).min(100);
+        let best_streak = self.profile.stats.best_streak;
+
         body.set_inner_html(&format!(
             r##"
             <div class="title-applet-screen">
@@ -179,6 +194,20 @@ impl App {
                           <canvas class="title-id-robot" id="title-robot-canvas" width="62" height="92"></canvas>
                         </div>
                       </div>
+                      <div class="title-pilot-stats">
+                        <div class="title-stat-cell">
+                          <span class="title-stat-val">{matches_played}</span>
+                          <span class="title-stat-lbl">Matches</span>
+                        </div>
+                        <div class="title-stat-cell">
+                          <span class="title-stat-val">{win_rate}%</span>
+                          <span class="title-stat-lbl">Win Rate</span>
+                        </div>
+                        <div class="title-stat-cell">
+                          <span class="title-stat-val">{best_streak}W</span>
+                          <span class="title-stat-lbl">Streak</span>
+                        </div>
+                      </div>
                       <div class="title-rank-strip">
                         <span><strong>{wins}</strong> Wins · <strong>{kos}</strong> KOs</span>
                         <button type="button" class="btn-mini" data-action="nav" data-val="lab">Edit &raquo;</button>
@@ -208,6 +237,25 @@ impl App {
                       <strong>You: #{your_pos}</strong>
                     </div>
                     <div class="title-hof-list">{hof_rows_html}</div>
+                    <div class="title-hof-milestones">
+                      <div class="title-hof-mile-head">Top Arena Rank Targets</div>
+                      <div class="title-hof-mile-row">
+                        <span class="rank-pill" style="background:#e6a100;">Tesla God</span>
+                        <span><strong>2250+</strong> pts</span>
+                      </div>
+                      <div class="title-hof-mile-row">
+                        <span class="rank-pill" style="background:#b8860b;">Teslatron Master</span>
+                        <span><strong>2000+</strong> pts</span>
+                      </div>
+                      <div class="title-hof-mile-row">
+                        <span class="rank-pill" style="background:#c92a2a;">High Voltage</span>
+                        <span><strong>1780+</strong> pts</span>
+                      </div>
+                      <div class="title-hof-mile-row">
+                        <span class="rank-pill" style="background:#d9480f;">Lightning Ace</span>
+                        <span><strong>1550+</strong> pts</span>
+                      </div>
+                    </div>
                     <div class="title-hof-progress">
                       <div class="title-hof-prog-row">
                         <span class="rank-pill" style="background:{rcol};">{rank}</span>
@@ -232,6 +280,9 @@ impl App {
             rcol = tier.color,
             rank = escape_html(tier.title),
             rating = rating,
+            matches_played = matches_played,
+            win_rate = win_rate,
+            best_streak = best_streak,
             wins = wins,
             kos = kos,
             gw = GAME_WIDTH,
@@ -507,7 +558,7 @@ impl App {
                             <button type="button" class="seg-btn {t20}" data-action="lobby-set-timer" data-val="20">20:00 Classic</button>
                           </div>
                         </div>
-                        <div class="lobby-settings-wide">
+                        <div class="lobby-settings-wide lobby-settings-divider">
                           <span class="field-label">Bot AI Level (All Bots — or click individual Lv badge below)</span>
                           <div class="seg-btn-row">
                             <button type="button" class="seg-btn {d1}" data-action="lobby-set-diff" data-val="easy">Lv.1 Easy</button>
@@ -517,7 +568,7 @@ impl App {
                             <button type="button" class="seg-btn {dmix}" data-action="lobby-set-diff" data-val="mixed">Mixed</button>
                           </div>
                         </div>
-                        <div class="lobby-settings-wide">
+                        <div class="lobby-settings-wide lobby-settings-divider">
                           <span class="field-label">Custom Rules <span class="custom-tag">CUSTOM</span></span>
                           <div class="seg-btn-row">
                             <button type="button" class="seg-btn {ck}" data-action="lobby-toggle-custom" data-val="kick" title="Walk into bombs to kick & slide them down corridors">Bomb Kick</button>
@@ -527,7 +578,7 @@ impl App {
                             <button type="button" class="seg-btn {cclassic}" data-action="lobby-toggle-custom" data-val="classic" title="Turn off all custom features for 100% pure 2002 rules">Pure 2002</button>
                           </div>
                         </div>
-                        <div class="lobby-settings-wide" style="display:flex; align-items:center; justify-content:space-between;">
+                        <div class="lobby-settings-wide lobby-settings-divider" style="display:flex; align-items:center; justify-content:space-between;">
                           <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; cursor:pointer;">
                             <input type="checkbox" id="lobby-sd-chk" {sd} style="accent-color:var(--action-red);" />
                             Sudden Death (0:30)
@@ -723,16 +774,24 @@ impl App {
               </div>
 
               <div class="lab-grid">
-                <div class="lab-stage">
-                  <canvas class="lab-face-big" id="lab-face-canvas" width="116" height="156"></canvas>
-                  <div class="lab-pedestal">
-                    <canvas class="lab-rb-side" id="lab-rb-left" width="54" height="92"></canvas>
-                    <canvas class="lab-rb-front" id="lab-rb-down" width="62" height="92"></canvas>
-                    <canvas class="lab-rb-side" id="lab-rb-right" width="54" height="92"></canvas>
-                    <canvas class="lab-rb-front" id="lab-rb-win" width="62" height="92"></canvas>
+                <div class="applet-panel">
+                  <div class="applet-panel-head">
+                    <span>Live Pilot &amp; Suit Preview</span>
+                    <span class="head-sub">35,937 Faces</span>
                   </div>
-                  <div style="font-size:11px; color:#4b473e; text-align:center;">
-                    Live RGB suit recoloring across all 4 directions &amp; victory pose
+                  <div class="lab-stage">
+                    <div class="lab-face-frame">
+                      <canvas class="lab-face-big" id="lab-face-canvas" width="116" height="156"></canvas>
+                    </div>
+                    <div class="lab-pedestal">
+                      <canvas class="lab-rb-side" id="lab-rb-left" width="54" height="92"></canvas>
+                      <canvas class="lab-rb-front" id="lab-rb-down" width="62" height="92"></canvas>
+                      <canvas class="lab-rb-side" id="lab-rb-right" width="54" height="92"></canvas>
+                      <canvas class="lab-rb-front" id="lab-rb-win" width="62" height="92"></canvas>
+                    </div>
+                    <div style="font-size:11px; color:#4b473e; text-align:center;">
+                      Live RGB suit recoloring across all 4 directions &amp; victory pose
+                    </div>
                   </div>
                 </div>
 
@@ -855,55 +914,62 @@ impl App {
             <div class="applet-subscreen">
               <div class="applet-toolbar">
                 <h2>Arcade Manual · How to Play Teslatron</h2>
-                <button type="button" class="btn-mini" data-action="nav" data-val="lobby">Go to Lobby &raquo;</button>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" class="btn-mini" data-action="nav" data-val="settings">Settings &amp; Controls</button>
+                  <button type="button" class="btn-mini" data-action="nav" data-val="lobby">Go to Lobby &raquo;</button>
+                </div>
               </div>
 
               <div class="manual-grid">
                 <div class="applet-panel">
-                  <div class="applet-panel-head"><span>Controls</span></div>
-                  <div class="applet-panel-body" style="display:flex; flex-direction:column; gap:8px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <div class="applet-panel-head"><span>Controls</span><span class="head-sub">Customizable in Settings</span></div>
+                  <div class="applet-panel-body" style="display:flex; flex-direction:column;">
+                    <div class="manual-ctrl-row">
                       <strong>Move Robot (Solo)</strong>
                       <span><span class="keycap">↑←↓→</span> / <span class="keycap">WASD</span></span>
                     </div>
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <div class="manual-ctrl-row">
                       <strong>Plant Tesla Bomb (P1)</strong>
                       <span class="keycap" style="min-width:86px;">Space</span>
                     </div>
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <div class="manual-ctrl-row">
                       <strong>In-Game Speech Bubble</strong>
                       <span class="keycap" style="min-width:86px;">Enter</span>
                     </div>
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <div class="manual-ctrl-row">
                       <strong>Pause / Mute SFX</strong>
                       <span><span class="keycap">P</span> <span class="keycap">Esc</span> / <span class="keycap">M</span></span>
                     </div>
-                    <div style="display:flex; justify-content:space-between; align-items:center; padding-top:6px; border-top:1px solid #808080;">
+                    <div class="manual-ctrl-row">
                       <strong>Local Player 2 (when added)</strong>
                       <span><span class="keycap">WASD</span> + <span class="keycap">Shift</span></span>
+                    </div>
+                    <div class="manual-ctrl-row">
+                      <strong>Controllers (Any Gamepad)</strong>
+                      <span><span class="keycap">D-Pad / Stick</span> + <span class="keycap">A</span></span>
                     </div>
                   </div>
                 </div>
 
                 <div class="applet-panel">
-                  <div class="applet-panel-head"><span>Power-Ups</span></div>
+                  <div class="applet-panel-head"><span>Power-Ups</span><span class="head-sub">Found inside blue blocks</span></div>
                   <div class="applet-panel-body">
                     <div class="powerup-manual-list">
                       <div class="powerup-manual-card">
                         <canvas class="manual-pu" data-pu="bomb" width="33" height="32"></canvas>
-                        <div><strong>Extra Bomb</strong><div style="font-size:11px; color:#555;">Plant more bombs at once (max 7).</div></div>
+                        <div><strong>Extra Bomb</strong><div style="font-size:11px; color:#4f4c45;">Plant more bombs at once (max 7).</div></div>
                       </div>
                       <div class="powerup-manual-card">
                         <canvas class="manual-pu" data-pu="lightning" width="33" height="32"></canvas>
-                        <div><strong>Longer Blasts</strong><div style="font-size:11px; color:#555;">Extends electric beam range (max 7).</div></div>
+                        <div><strong>Longer Blasts</strong><div style="font-size:11px; color:#4f4c45;">Extends electric beam range (max 7).</div></div>
                       </div>
                       <div class="powerup-manual-card">
                         <canvas class="manual-pu" data-pu="boot" width="33" height="32"></canvas>
-                        <div><strong>Speed Boost</strong><div style="font-size:11px; color:#555;">Faster movement &amp; tighter dodges.</div></div>
+                        <div><strong>Speed Boost</strong><div style="font-size:11px; color:#4f4c45;">Faster movement &amp; tighter dodges.</div></div>
                       </div>
                       <div class="powerup-manual-card">
                         <canvas class="manual-pu" data-pu="heart" width="33" height="32"></canvas>
-                        <div><strong>Extra Life</strong><div style="font-size:11px; color:#555;">Adds +1 red heart (max 7).</div></div>
+                        <div><strong>Extra Life</strong><div style="font-size:11px; color:#4f4c45;">Adds +1 red heart (max 7).</div></div>
                       </div>
                     </div>
                   </div>
@@ -912,8 +978,8 @@ impl App {
 
               <div class="applet-panel">
                 <div class="applet-panel-head"><span>Pro Tips &amp; Classic Quirks</span></div>
-                <div class="applet-panel-body" style="font-size:11.5px; color:#2b2923; display:flex; flex-direction:column; gap:4px;">
-                  <div>• Vote for maps in the Lobby before starting — if nobody votes, a <strong>random classic map</strong> is picked automatically.</div>
+                <div class="applet-panel-body" style="font-size:11.5px; color:#2b2923; display:flex; flex-direction:column; gap:5px; line-height:1.42;">
+                  <div>• Vote for maps in the Lobby before starting — if nobody votes, a <strong>random map</strong> (all 8, or Classic-only in Pure 2002) is picked automatically.</div>
                   <div>• Bombs trigger instant <strong>chain reactions</strong> when hit by another blast; exposed power-ups get vaporized by later blasts.</div>
                   <div>• <strong>Classic Half-Tile Glitch:</strong> stand on a half-tile edge and hold walk into a block — you stay stopped locally while opponents see you walk past it until you stop or take damage!</div>
                   <div>• <strong>Custom Restoration Rules <span class="custom-tag">CUSTOM</span>:</strong> toggle <em>Bomb Kick</em>, <em>2× Loot</em>, <em>Mega Start</em>, or <em>Callouts</em> in the Lobby (or click <em>Pure 2002</em> for authentic rules), and press <strong>1–4</strong> in-game for instant quick-taunt speech bubbles!</div>
@@ -992,8 +1058,15 @@ impl App {
 
         let mut rows_html = String::new();
         for (idx, r) in rows.iter().enumerate() {
+            let pos = idx + 1;
             let tier = get_rank_tier(r.rating);
             let cls = if r.is_you { "hof-row-you" } else { "" };
+            let pos_cls = match pos {
+                1 => "title-hof-pos gold",
+                2 => "title-hof-pos silver",
+                3 => "title-hof-pos bronze",
+                _ => "title-hof-pos",
+            };
             let badge = if r.is_you {
                 r#" <span style="color:var(--action-red); font-size:10px;">(YOU)</span>"#
             } else {
@@ -1001,7 +1074,7 @@ impl App {
             };
             rows_html.push_str(&format!(
                 r#"<tr class="{cls}">
-                  <td><strong>#{pos}</strong></td>
+                  <td><span class="{pos_cls}">#{pos}</span></td>
                   <td>
                     <div class="hof-pilot-cell">
                       <canvas class="hof-face" data-hof-idx="{idx}" width="58" height="78"></canvas>
@@ -1014,7 +1087,8 @@ impl App {
                   <td>{wins}W / {kos}</td>
                 </tr>"#,
                 cls = cls,
-                pos = idx + 1,
+                pos_cls = pos_cls,
+                pos = pos,
                 idx = idx,
                 hex = escape_html(&r.suit_hex),
                 name = escape_html(&r.name),
