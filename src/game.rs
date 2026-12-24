@@ -91,6 +91,9 @@ impl ScreenShake {
     }
 }
 
+/// Number of final center tiles left open for the Sudden Death showdown (3x3 center box).
+const SUDDEN_DEATH_SAFE_CENTER_TILES: usize = 9;
+
 /// Encapsulated Sudden Death subsystem that spirals closing walls inward during the final 30s.
 #[derive(Debug, Clone)]
 pub struct SuddenDeathController {
@@ -98,6 +101,7 @@ pub struct SuddenDeathController {
     pub active: bool,
     pub banner_timer: f64,
     block_timer: f64,
+    block_interval: f64,
     spiral: Vec<(i32, i32)>,
     index: usize,
 }
@@ -109,20 +113,35 @@ impl SuddenDeathController {
             active: false,
             banner_timer: 0.0,
             block_timer: 0.0,
+            block_interval: 0.22,
             spiral: build_spiral_order(),
             index: 0,
         }
     }
 
-    pub fn try_activate(&mut self, time_remaining: f64, is_preview_demo: bool) -> bool {
+    pub fn try_activate(&mut self, time_remaining: f64, is_preview_demo: bool, grid: &Grid) -> bool {
         if self.enabled && !is_preview_demo && time_remaining <= 30.0 && !self.active {
             self.active = true;
             self.banner_timer = 2.4;
-            self.block_timer = 1.2;
+            self.block_timer = 1.0;
+
+            // Count non-wall tiles outside the final 3x3 center box so Sudden Death finishes
+            // closing with ~4-5 seconds left on the clock across both sparse and dense maps.
+            let stop_idx = self.spiral.len().saturating_sub(SUDDEN_DEATH_SAFE_CENTER_TILES);
+            let closable = self.spiral[self.index..stop_idx]
+                .iter()
+                .filter(|&&(cx, cy)| grid.get(cx, cy) != Tile::Wall)
+                .count();
+            let target_closing_secs = (time_remaining - 6.0).clamp(12.0, 24.0);
+            self.block_interval = (target_closing_secs / (closable.max(1) as f64)).clamp(0.14, 0.28);
             true
         } else {
             false
         }
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.index + SUDDEN_DEATH_SAFE_CENTER_TILES >= self.spiral.len()
     }
 
     /// Advances closing walls and returns indices of any living players crushed this tick.
@@ -138,46 +157,51 @@ impl SuddenDeathController {
             self.banner_timer = (self.banner_timer - dt).max(0.0);
         }
         let mut crushed_players = Vec::new();
-        if !self.active {
+        if !self.active || self.is_finished() {
             return crushed_players;
         }
         self.block_timer -= dt;
-        if self.block_timer > 0.0 {
-            return crushed_players;
-        }
 
-        // Skip tiles that are already indestructible walls so closing speed stays uniform across all maps
-        while self.index + 18 < self.spiral.len() {
-            let (cx, cy) = self.spiral[self.index];
-            self.index += 1;
-            if grid.get(cx, cy) != Tile::Wall {
-                self.block_timer = 0.72;
-                grid.set(cx, cy, Tile::Wall);
-                powerups.retain(|pu| pu.x != cx || pu.y != cy);
+        // Loop handles multiple closures cleanly if dt exceeds block_interval (e.g. fast-forward spectate)
+        while self.block_timer <= 0.0 && !self.is_finished() {
+            let mut placed = false;
+            // Skip tiles that are already indestructible walls so closing speed stays uniform across all maps
+            while self.index + SUDDEN_DEATH_SAFE_CENTER_TILES < self.spiral.len() {
+                let (cx, cy) = self.spiral[self.index];
+                self.index += 1;
+                if grid.get(cx, cy) != Tile::Wall {
+                    self.block_timer += self.block_interval;
+                    grid.set(cx, cy, Tile::Wall);
+                    powerups.retain(|pu| pu.x != cx || pu.y != cy);
 
-                // Refund active_bombs before removing crushed bombs so owners never leak bomb capacity
-                let mut crushed_owners: Vec<u32> = Vec::new();
-                bombs.retain(|b| {
-                    if b.x == cx && b.y == cy {
-                        if !b.exploded {
-                            crushed_owners.push(b.owner_id);
+                    // Refund active_bombs before removing crushed bombs so owners never leak bomb capacity
+                    let mut crushed_owners: Vec<u32> = Vec::new();
+                    bombs.retain(|b| {
+                        if b.x == cx && b.y == cy {
+                            if !b.exploded {
+                                crushed_owners.push(b.owner_id);
+                            }
+                            false
+                        } else {
+                            true
                         }
-                        false
-                    } else {
-                        true
+                    });
+                    for owner_id in crushed_owners {
+                        if let Some(owner) = players.iter_mut().find(|p| p.id == owner_id) {
+                            owner.active_bombs = owner.active_bombs.saturating_sub(1);
+                        }
                     }
-                });
-                for owner_id in crushed_owners {
-                    if let Some(owner) = players.iter_mut().find(|p| p.id == owner_id) {
-                        owner.active_bombs = owner.active_bombs.saturating_sub(1);
-                    }
-                }
 
-                for (i, p) in players.iter().enumerate() {
-                    if p.alive && p.tile_x() == cx && p.tile_y() == cy {
-                        crushed_players.push(i);
+                    for (i, p) in players.iter().enumerate() {
+                        if p.alive && p.tile_x() == cx && p.tile_y() == cy && !crushed_players.contains(&i) {
+                            crushed_players.push(i);
+                        }
                     }
+                    placed = true;
+                    break;
                 }
+            }
+            if !placed {
                 break;
             }
         }
@@ -192,7 +216,7 @@ impl SuddenDeathController {
         }
         let mut out = Vec::with_capacity(max_count);
         let mut idx = self.index;
-        while idx + 18 < self.spiral.len() && out.len() < max_count {
+        while idx + SUDDEN_DEATH_SAFE_CENTER_TILES < self.spiral.len() && out.len() < max_count {
             let (cx, cy) = self.spiral[idx];
             idx += 1;
             if grid.get(cx, cy) != Tile::Wall {
@@ -508,7 +532,7 @@ impl Game {
         self.time_remaining -= dt;
         if self
             .sudden_death
-            .try_activate(self.time_remaining, self.is_preview_demo)
+            .try_activate(self.time_remaining, self.is_preview_demo, &self.grid)
         {
             self.events.push(GameEvent::PlaySuddenDeath);
             self.push_arena_feed("SUDDEN DEATH! Walls are closing in!".into());
@@ -1500,6 +1524,43 @@ mod tests {
         assert_eq!(game.grid.get(0, 0), Tile::Wall);
         assert!(game.bombs.is_empty());
         assert_eq!(game.players[0].active_bombs, 0, "crushed bomb must refund active_bombs");
+    }
+
+    #[test]
+    fn sudden_death_finishes_closing_before_time_expires_on_all_maps() {
+        let mut seats = demo_seats();
+        seats[0].is_bot = false;
+        seats[0].local_player_index = Some(0);
+        seats[1].is_bot = false;
+        seats[1].local_player_index = Some(1);
+        seats.truncate(2);
+        let idle = PlayerInputState::default();
+
+        for map in MapId::ALL {
+            let mut game = Game::new(map, &seats, false, true, false, Some(123));
+            game.phase = GamePhase::Playing;
+            game.time_remaining = 30.0;
+            // Keep both players safely inside the final 3x3 center box so the match stays running
+            game.players[0].x = 6.0;
+            game.players[0].y = 5.0;
+            game.players[1].x = 5.0;
+            game.players[1].y = 5.0;
+
+            // Simulate 27 seconds (leaving 3s still on the clock)
+            for _ in 0..(27 * 60) {
+                game.step(1.0 / 60.0, idle, idle);
+            }
+
+            assert!(
+                game.sudden_death.is_finished(),
+                "{map:?}: Sudden Death should finish closing before time expires (time_remaining={:.2})",
+                game.time_remaining
+            );
+            assert!(
+                game.time_remaining > 2.0,
+                "{map:?}: Sudden Death should leave time for the final center showdown"
+            );
+        }
     }
 
     #[test]
