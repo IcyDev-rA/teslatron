@@ -486,19 +486,24 @@ impl<'a> ArenaRenderer<'a> {
         let s = (seconds.ceil() as i32).max(0);
         let text = format!("{}:{:02}", s / 60, s % 60);
         self.ctx.save();
+        let font_px = (self.ts * 0.48).round() as i32;
         self.ctx.set_font(&format!(
-            "900 {}px Verdana, Arial, sans-serif",
-            (self.ts * 0.52).round() as i32
+            "bold {font_px}px Arial, Helvetica, \"Liberation Sans\", sans-serif"
         ));
         self.ctx.set_text_align("right");
         self.ctx.set_text_baseline("top");
-        self.ctx.set_line_join("round");
-        self.ctx.set_line_width(6.0);
-        self.ctx.set_stroke_style_str("#000000");
 
-        let x = self.w - (self.ts * 0.22).round();
+        let x = (self.w - self.ts * 0.20).round();
         let y = (self.ts * 0.16).round();
-        let _ = self.ctx.stroke_text(&text, x, y);
+
+        // Crisp 1px Java-applet outline + soft 1px drop shadow (avoids rough Canvas strokeText spikes)
+        self.ctx.set_fill_style_str("rgba(0, 0, 0, 0.50)");
+        let _ = self.ctx.fill_text(&text, x + 2.0, y + 2.0);
+        self.ctx.set_fill_style_str("rgba(0, 0, 0, 0.78)");
+        for &(ox, oy) in &[(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+            let _ = self.ctx.fill_text(&text, x + ox, y + oy);
+        }
+
         let flash = sudden_death && ((seconds * 4.0) as i32) % 2 == 0;
         self.ctx
             .set_fill_style_str(if flash { "#ff6448" } else { "#ffffff" });
