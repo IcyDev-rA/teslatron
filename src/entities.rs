@@ -48,6 +48,7 @@ pub struct Player {
     pub remote_y: f64,
     pub desync_active: bool,
     pub desync_dir: Direction,
+    pub corner_sliding: bool,
     pub direction: Direction,
     pub is_moving: bool,
     pub walk_phase: f64,
@@ -95,6 +96,7 @@ impl Player {
             remote_y: sy as f64,
             desync_active: false,
             desync_dir: dir,
+            corner_sliding: false,
             direction: dir,
             is_moving: false,
             walk_phase: 0.0,
@@ -121,6 +123,10 @@ impl Player {
                 step_elapsed: 0.0,
             },
         }
+    }
+
+    pub fn is_zapped(&self) -> bool {
+        self.hurt_flash > 0.0
     }
 
     pub fn speed(&self) -> f64 {

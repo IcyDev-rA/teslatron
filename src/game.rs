@@ -1,8 +1,8 @@
 use crate::bot_ai::{BotPlanner, DangerMap};
 use crate::config::{
     bot_face_preset, default_seat_suit, Difficulty, Direction, PowerUpType, Tile, CORNER_ASSIST,
-    COUNTDOWN_SECONDS, GO_DISPLAY_SECONDS, GRID_H, GRID_W, HITBOX_RADIUS, HURT_ZAP_DURATION,
-    INVULNERABILITY_DURATION, MATCH_DURATION, NAMEPLATE_SECONDS, SPAWN_POINTS,
+    COUNTDOWN_SECONDS, GO_DISPLAY_SECONDS, GRID_H, GRID_W, HALF_TILE_GLITCH_TOL, HITBOX_RADIUS,
+    HURT_ZAP_DURATION, INVULNERABILITY_DURATION, MATCH_DURATION, NAMEPLATE_SECONDS, SPAWN_POINTS,
 };
 // [CUSTOM FEATURE] Isolated custom ruleset, Bomb Kick, callouts, bot banter & match awards
 use crate::custom::{self, BotBanterKind, CustomMatchState, CustomRules};
@@ -566,7 +566,7 @@ impl Game {
                 &upcoming_sd,
             );
             for (i, p) in self.players.iter().enumerate() {
-                if !p.alive {
+                if !p.alive || p.is_zapped() {
                     actions.push((None, false));
                     continue;
                 }
@@ -603,12 +603,24 @@ impl Game {
                 self.players[i].heart_pop_timer = (self.players[i].heart_pop_timer - dt).max(0.0);
             }
 
+            // Players stunned in the electrocuted/zapped state cannot move or plant bombs until it ends
+            if self.players[i].is_zapped() {
+                self.players[i].reset_desync();
+                self.players[i].corner_sliding = false;
+                self.players[i].is_moving = false;
+                self.players[i].walk_phase = 0.0;
+                continue;
+            }
+
             let (move_dir, want_bomb) = actions[i];
             if want_bomb {
                 self.try_place_bomb(i);
             }
 
             if let Some(dir) = move_dir {
+                if self.players[i].direction != dir {
+                    self.players[i].corner_sliding = false;
+                }
                 // Changing direction while desynced resets other players' view back to the glitch origin
                 if self.players[i].desync_active && self.players[i].desync_dir != dir {
                     self.players[i].reset_desync();
@@ -633,14 +645,15 @@ impl Game {
                 {
                     // [CUSTOM FEATURE] Bomb Kick: walking into a solid bomb slides it down the corridor
                     self.players[i].reset_desync();
+                    self.players[i].corner_sliding = false;
                     self.players[i].is_moving = true;
                     self.players[i].walk_phase += dt * (5.2 + spd_lvl * 0.75);
                     self.custom_state.record_bomb_kicked(self.players[i].id);
                     if !self.is_preview_demo {
                         self.events.push(GameEvent::PlayBombKick);
                     }
-                } else if self.players[i].desync_active || self.is_half_tile_into_block(i, dir) {
-                    // Classic Teslatron half-tile block glitch:
+                } else if !self.players[i].is_bot && self.is_half_tile_into_block(i, dir) {
+                    // Classic Teslatron half-tile block glitch (human-only, requires precise half-tile stand):
                     // Locally stopped on your own screen against the block, while other players' views
                     // continue dead-reckoning your walk past the block until you stop or take damage.
                     if !self.players[i].desync_active {
@@ -655,16 +668,19 @@ impl Game {
                         .clamp(0.0, (GRID_W - 1) as f64);
                     self.players[i].remote_y = (self.players[i].remote_y + (dy_i as f64) * step)
                         .clamp(0.0, (GRID_H - 1) as f64);
+                    self.players[i].corner_sliding = false;
                     self.players[i].is_moving = true;
                     self.players[i].walk_phase += dt * (5.2 + spd_lvl * 0.75);
                 } else {
                     self.players[i].reset_desync();
+                    self.players[i].corner_sliding = false;
                     self.players[i].is_moving = false;
                     self.players[i].walk_phase = 0.0;
                 }
             } else {
                 // Stopping movement snaps other players' view right back to where the glitch started
                 self.players[i].reset_desync();
+                self.players[i].corner_sliding = false;
                 self.players[i].is_moving = false;
                 self.players[i].walk_phase = 0.0;
             }
@@ -748,11 +764,14 @@ impl Game {
         let dx = dx_i as f64;
         let dy = dy_i as f64;
         let pid = self.players[idx].id;
+        let is_bot = self.players[idx].is_bot;
+        let was_corner_sliding = self.players[idx].corner_sliding;
         let step = self.players[idx].speed() * dt;
         let prev_x = self.players[idx].x;
         let prev_y = self.players[idx].y;
         let mut x = prev_x;
         let mut y = prev_y;
+        let mut sliding_now = false;
 
         if dx != 0.0 {
             let next_x = x + dx * step;
@@ -760,29 +779,58 @@ impl Game {
                 x = next_x;
                 let target_y = y.round();
                 let diff_y = target_y - y;
-                if diff_y.abs() < 0.14 && !self.collides_at(x, target_y, pid) {
-                    y += diff_y.signum() * diff_y.abs().min(step * 0.75);
+                if diff_y.abs() < 0.22 && !self.collides_at(x, target_y, pid) {
+                    y += diff_y.signum() * diff_y.abs().min(step * 0.9);
                 }
             } else {
-                let nearest_row = y.round();
-                let offset = nearest_row - y;
-                if offset.abs() <= CORNER_ASSIST && offset.abs() > 0.005 {
+                // Only yield corner-sliding when standing precisely on the half-tile seam (fresh, not mid-slide)
+                let precise_half_tile =
+                    !is_bot && !was_corner_sliding && self.is_half_tile_into_block(idx, dir);
+                let mut slid = false;
+
+                if !precise_half_tile {
                     let check_tx = (next_x + dx.signum() * HITBOX_RADIUS + 0.5).floor() as i32;
-                    if !self.is_tile_blocked_for(check_tx, nearest_row as i32, pid) {
-                        let slide = offset.signum() * offset.abs().min(step * 1.15);
+                    let cur_col = x.round() as i32;
+                    let r_lo = y.floor() as i32;
+                    let best_row = [r_lo, r_lo + 1]
+                        .into_iter()
+                        .filter(|&row| {
+                            let off = (row as f64) - y;
+                            off.abs() <= CORNER_ASSIST
+                                && off.abs() > 0.004
+                                && !self.is_tile_blocked_for(check_tx, row, pid)
+                                && !self.is_tile_blocked_for(cur_col, row, pid)
+                        })
+                        .min_by(|&a, &b| {
+                            let da = ((a as f64) - y).abs();
+                            let db = ((b as f64) - y).abs();
+                            da.total_cmp(&db)
+                        });
+
+                    if let Some(target_row) = best_row {
+                        let offset = (target_row as f64) - y;
+                        let slide = offset.signum() * offset.abs().min(step * 1.25);
                         if !self.collides_at(x, y + slide, pid) {
                             y += slide;
+                            slid = true;
+                            sliding_now = true;
+                            // Advance forward immediately once the corner edge clears
+                            if !self.collides_at(next_x, y, pid) {
+                                x = next_x;
+                            }
                         }
                     }
-                } else {
+                }
+
+                if !slid || (x - prev_x).abs() < 0.0001 {
                     let base = x.round();
                     let limit = if dx > 0.0 {
-                        base + (0.5 - HITBOX_RADIUS) - 0.002
+                        (base + (0.5 - HITBOX_RADIUS) - 0.002).min(next_x).max(x)
                     } else {
-                        base - (0.5 - HITBOX_RADIUS) + 0.002
+                        (base - (0.5 - HITBOX_RADIUS) + 0.002).max(next_x).min(x)
                     };
                     if !self.collides_at(limit, y, pid) {
-                        x = if dx > 0.0 { x.max(limit) } else { x.min(limit) };
+                        x = limit;
                     }
                 }
             }
@@ -792,29 +840,56 @@ impl Game {
                 y = next_y;
                 let target_x = x.round();
                 let diff_x = target_x - x;
-                if diff_x.abs() < 0.14 && !self.collides_at(target_x, y, pid) {
-                    x += diff_x.signum() * diff_x.abs().min(step * 0.75);
+                if diff_x.abs() < 0.22 && !self.collides_at(target_x, y, pid) {
+                    x += diff_x.signum() * diff_x.abs().min(step * 0.9);
                 }
             } else {
-                let nearest_col = x.round();
-                let offset = nearest_col - x;
-                if offset.abs() <= CORNER_ASSIST && offset.abs() > 0.005 {
+                let precise_half_tile =
+                    !is_bot && !was_corner_sliding && self.is_half_tile_into_block(idx, dir);
+                let mut slid = false;
+
+                if !precise_half_tile {
                     let check_ty = (next_y + dy.signum() * HITBOX_RADIUS + 0.5).floor() as i32;
-                    if !self.is_tile_blocked_for(nearest_col as i32, check_ty, pid) {
-                        let slide = offset.signum() * offset.abs().min(step * 1.15);
+                    let cur_row = y.round() as i32;
+                    let c_lo = x.floor() as i32;
+                    let best_col = [c_lo, c_lo + 1]
+                        .into_iter()
+                        .filter(|&col| {
+                            let off = (col as f64) - x;
+                            off.abs() <= CORNER_ASSIST
+                                && off.abs() > 0.004
+                                && !self.is_tile_blocked_for(col, check_ty, pid)
+                                && !self.is_tile_blocked_for(col, cur_row, pid)
+                        })
+                        .min_by(|&a, &b| {
+                            let da = ((a as f64) - x).abs();
+                            let db = ((b as f64) - x).abs();
+                            da.total_cmp(&db)
+                        });
+
+                    if let Some(target_col) = best_col {
+                        let offset = (target_col as f64) - x;
+                        let slide = offset.signum() * offset.abs().min(step * 1.25);
                         if !self.collides_at(x + slide, y, pid) {
                             x += slide;
+                            slid = true;
+                            sliding_now = true;
+                            if !self.collides_at(x, next_y, pid) {
+                                y = next_y;
+                            }
                         }
                     }
-                } else {
+                }
+
+                if !slid || (y - prev_y).abs() < 0.0001 {
                     let base = y.round();
                     let limit = if dy > 0.0 {
-                        base + (0.5 - HITBOX_RADIUS) - 0.002
+                        (base + (0.5 - HITBOX_RADIUS) - 0.002).min(next_y).max(y)
                     } else {
-                        base - (0.5 - HITBOX_RADIUS) + 0.002
+                        (base - (0.5 - HITBOX_RADIUS) + 0.002).max(next_y).min(y)
                     };
                     if !self.collides_at(x, limit, pid) {
-                        y = if dy > 0.0 { y.max(limit) } else { y.min(limit) };
+                        y = limit;
                     }
                 }
             }
@@ -824,14 +899,19 @@ impl Game {
         y = y.clamp(0.0, (GRID_H - 1) as f64);
         self.players[idx].x = x;
         self.players[idx].y = y;
+        self.players[idx].corner_sliding = sliding_now;
 
         (x - prev_x).hypot(y - prev_y) > 0.0005
     }
 
-    /// Returns true when the player is standing on a half-tile offset along the perpendicular axis
-    /// and pushing directly into a solid block (triggering the classic Teslatron walk-desync glitch).
+    /// Returns true only when a human player is standing precisely on a half-tile seam along the
+    /// perpendicular axis (`|0.5 - offset| <= HALF_TILE_GLITCH_TOL`) and pushing directly into
+    /// a solid block/wall ahead (triggering the classic Teslatron walk-desync glitch).
     fn is_half_tile_into_block(&self, idx: usize, dir: Direction) -> bool {
         let p = &self.players[idx];
+        if p.is_bot {
+            return false;
+        }
         let (dx_i, dy_i) = dir.delta();
         let dx = dx_i as f64;
         let dy = dy_i as f64;
@@ -841,22 +921,31 @@ impl Game {
         } else {
             (p.x - p.x.round()).abs()
         };
-        if perp_offset < 0.16 {
+        if (0.5 - perp_offset) > HALF_TILE_GLITCH_TOL {
             return false;
         }
 
-        // Probe slightly ahead in the walk direction and verify a block (Tile::Block / Tile::Wall) stops us
-        let probe_x = p.x + dx * 0.08;
-        let probe_y = p.y + dy * 0.08;
+        // Probe only the leading edge directly ahead in `dir` so adjacent side walls never false-trigger
         let r = HITBOX_RADIUS;
-        let tx0 = (probe_x - r + 0.5).floor() as i32;
-        let tx1 = (probe_x + r + 0.5).floor() as i32;
-        let ty0 = (probe_y - r + 0.5).floor() as i32;
-        let ty1 = (probe_y + r + 0.5).floor() as i32;
-
-        for ty in ty0..=ty1 {
+        if dx != 0.0 {
+            let lead_x = (p.x + dx * (r + 0.12) + 0.5).floor() as i32;
+            let ty0 = (p.y - r + 0.5).floor() as i32;
+            let ty1 = (p.y + r + 0.5).floor() as i32;
+            for ty in ty0..=ty1 {
+                if Grid::in_bounds(lead_x, ty)
+                    && matches!(self.grid.get(lead_x, ty), Tile::Block | Tile::Wall)
+                {
+                    return true;
+                }
+            }
+        } else {
+            let lead_y = (p.y + dy * (r + 0.12) + 0.5).floor() as i32;
+            let tx0 = (p.x - r + 0.5).floor() as i32;
+            let tx1 = (p.x + r + 0.5).floor() as i32;
             for tx in tx0..=tx1 {
-                if Grid::in_bounds(tx, ty) && matches!(self.grid.get(tx, ty), Tile::Block | Tile::Wall) {
+                if Grid::in_bounds(tx, lead_y)
+                    && matches!(self.grid.get(tx, lead_y), Tile::Block | Tile::Wall)
+                {
                     return true;
                 }
             }
@@ -866,7 +955,7 @@ impl Game {
 
     pub fn try_place_bomb(&mut self, player_idx: usize) -> bool {
         let p = &self.players[player_idx];
-        if !p.alive || p.active_bombs >= p.max_bombs {
+        if !p.alive || p.is_zapped() || p.active_bombs >= p.max_bombs {
             return false;
         }
         let tx = p.tile_x();
@@ -1087,7 +1176,11 @@ impl Game {
             return;
         }
         // Taking damage immediately snaps other players' view back to the true local position
+        // and freezes the player in the electrocuted (zapped) stun state
         self.players[victim_idx].reset_desync();
+        self.players[victim_idx].corner_sliding = false;
+        self.players[victim_idx].is_moving = false;
+        self.players[victim_idx].walk_phase = 0.0;
         self.players[victim_idx].lives = self.players[victim_idx].lives.saturating_sub(1);
         self.players[victim_idx].invuln_timer = INVULNERABILITY_DURATION;
         self.players[victim_idx].hurt_flash = HURT_ZAP_DURATION;
@@ -1457,9 +1550,9 @@ mod tests {
         game.grid.set(2, 1, Tile::Block);
         game.grid.set(3, 0, Tile::Floor);
 
-        // Position player 1 on a half-tile Y offset (0.44) right against the block
-        game.players[0].x = 1.158;
-        game.players[0].y = 0.44;
+        // Position player 1 precisely on the half-tile Y seam (0.50) flush against the block
+        game.players[0].x = 1.178;
+        game.players[0].y = 0.50;
         game.players[0].reset_desync();
         let start_x = game.players[0].x;
         let start_y = game.players[0].y;
@@ -1500,6 +1593,148 @@ mod tests {
         let (rx_dmg, ry_dmg) = game.players[0].perceived_pos();
         assert!((rx_dmg - start_x).abs() < 0.01);
         assert!((ry_dmg - start_y).abs() < 0.01);
+    }
+
+    #[test]
+    fn zapped_player_cannot_move_or_plant_bombs_until_zap_ends() {
+        let mut seats = demo_seats();
+        seats[0].is_bot = false;
+        seats[0].local_player_index = Some(0);
+        seats[1].is_bot = false;
+        seats[1].local_player_index = Some(1);
+        seats.truncate(2);
+
+        let mut game = Game::new(MapId::OnePassage, &seats, false, false, Some(11));
+        game.phase = GamePhase::Playing;
+        for x in 0..=4 {
+            game.grid.set(x, 0, Tile::Floor);
+        }
+        game.players[0].x = 1.0;
+        game.players[0].y = 0.0;
+        game.apply_damage(0, Some(999));
+        assert!(game.players[0].is_zapped());
+
+        let walk_and_bomb = PlayerInputState {
+            move_dir: Some(Direction::Right),
+            plant_bomb: true,
+        };
+        let idle = PlayerInputState::default();
+
+        // While zapped (first ~0.70s < HURT_ZAP_DURATION), player must remain completely frozen
+        for _ in 0..40 {
+            game.step(1.0 / 60.0, walk_and_bomb, idle);
+            assert!(game.players[0].is_zapped());
+            assert!(
+                (game.players[0].x - 1.0).abs() < 1e-6 && game.players[0].y.abs() < 1e-6,
+                "zapped player must not move"
+            );
+            assert!(game.bombs.is_empty(), "zapped player must not plant bombs");
+            assert!(!game.players[0].is_moving);
+        }
+
+        // Once HURT_ZAP_DURATION elapses, player regains normal movement & bomb planting
+        for _ in 0..20 {
+            game.step(1.0 / 60.0, walk_and_bomb, idle);
+        }
+        assert!(!game.players[0].is_zapped());
+        assert!(game.players[0].x > 1.3, "player should move freely once zap ends");
+        assert!(!game.bombs.is_empty(), "player should be able to plant bombs once zap ends");
+    }
+
+    #[test]
+    fn corner_sliding_walks_around_corners_smoothly_without_glitch_shadow() {
+        let mut seats = demo_seats();
+        seats[0].is_bot = false;
+        seats[0].local_player_index = Some(0);
+        seats[1].is_bot = false;
+        seats[1].local_player_index = Some(1);
+        seats.truncate(2);
+
+        let walk_right = PlayerInputState {
+            move_dir: Some(Direction::Right),
+            plant_bomb: false,
+        };
+        let idle = PlayerInputState::default();
+
+        // Test turning right around corner wall (1, 1) into open lane (1, 0) from BOTH sides of 0.50:
+        // 0.40 (open-lane side) and 0.62 (slightly past seam on wall side)
+        for &start_y in &[0.40_f64, 0.62_f64] {
+            let mut game = Game::new(MapId::Standard, &seats, false, false, Some(22));
+            game.phase = GamePhase::Playing;
+            game.grid.set(0, 0, Tile::Floor);
+            game.grid.set(0, 1, Tile::Floor);
+            game.grid.set(1, 0, Tile::Floor);
+            game.grid.set(2, 0, Tile::Floor);
+            game.grid.set(1, 1, Tile::Wall);
+            game.players[0].x = 0.0;
+            game.players[0].y = start_y;
+            game.players[0].reset_desync();
+
+            for _ in 0..35 {
+                game.step(1.0 / 60.0, walk_right, idle);
+                assert!(
+                    !game.players[0].desync_active,
+                    "normal corner sliding from y={start_y} must never show desync shadow"
+                );
+            }
+            assert!(
+                game.players[0].x > 1.0 && game.players[0].y.abs() < 0.2,
+                "player starting at y={start_y} should glide smoothly around corner into (1,0), got ({:.2}, {:.2})",
+                game.players[0].x,
+                game.players[0].y
+            );
+        }
+    }
+
+    #[test]
+    fn half_tile_glitch_requires_precise_alignment_and_human_player() {
+        let mut seats = demo_seats();
+        seats[0].is_bot = false;
+        seats[0].local_player_index = Some(0);
+        seats[1].is_bot = true;
+        seats[1].local_player_index = None;
+        seats.truncate(2);
+
+        let walk_right = PlayerInputState {
+            move_dir: Some(Direction::Right),
+            plant_bomb: false,
+        };
+        let idle = PlayerInputState::default();
+
+        // 1. Precise half-tile (y = 0.50) at a corner (1,0)=Floor, (1,1)=Wall triggers glitch cleanly
+        let mut game = Game::new(MapId::Standard, &seats, false, false, Some(33));
+        game.phase = GamePhase::Playing;
+        game.grid.set(0, 0, Tile::Floor);
+        game.grid.set(0, 1, Tile::Floor);
+        game.grid.set(1, 0, Tile::Floor);
+        game.grid.set(1, 1, Tile::Wall);
+        game.players[0].x = 0.178;
+        game.players[0].y = 0.50;
+        game.players[0].reset_desync();
+        for _ in 0..20 {
+            game.step(1.0 / 60.0, walk_right, idle);
+        }
+        assert!(game.players[0].desync_active, "precise y=0.50 on corner should trigger glitch");
+        assert!((game.players[0].x - 0.178).abs() < 0.01);
+        assert!(game.players[0].perceived_pos().0 > 1.0);
+
+        // 2. Pushing dead-center into a wall (y = 1.0) must stop cleanly with NO shadow
+        game.players[0].x = 0.178;
+        game.players[0].y = 1.0;
+        game.players[0].reset_desync();
+        for _ in 0..20 {
+            game.step(1.0 / 60.0, walk_right, idle);
+            assert!(
+                !game.players[0].desync_active,
+                "pushing dead-center into wall must never show shadow"
+            );
+        }
+
+        // 3. Bots must never trigger the half-tile desync shadow
+        game.players[1].x = 0.178;
+        game.players[1].y = 0.50;
+        game.players[1].reset_desync();
+        assert!(!game.is_half_tile_into_block(1, Direction::Right));
     }
 
     #[test]

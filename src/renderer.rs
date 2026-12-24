@@ -246,7 +246,7 @@ impl<'a> ArenaRenderer<'a> {
         let sprite = if is_winner {
             let f = ((elapsed * 4.5) as usize) % 3;
             &set.victory[f]
-        } else if player.hurt_flash > 0.0 {
+        } else if player.is_zapped() {
             let f = ((elapsed * 10.0) as usize) % 2;
             &set.zap[f]
         } else {
@@ -313,7 +313,12 @@ impl<'a> ArenaRenderer<'a> {
 
     fn draw_desync_phantoms(&self, alive_players: &[&Player]) {
         for p in alive_players {
-            if p.desync_active && (p.remote_x - p.x).hypot(p.remote_y - p.y) > 0.22 {
+            if !p.is_bot
+                && p.desync_active
+                && p.is_moving
+                && !p.is_zapped()
+                && (p.remote_x - p.x).hypot(p.remote_y - p.y) > 0.28
+            {
                 if let Some(set) = self.atlas.get_robot_set(p.suit.cache_key()) {
                     let sp = set.walk_frame(p.desync_dir, p.walk_frame());
                     self.ctx.save();
