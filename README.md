@@ -47,31 +47,33 @@ cargo clippy --target wasm32-unknown-unknown -- -D warnings # Strict WASM lint c
 ```text
 ├── Cargo.toml / build.sh   # Rust crate & WASM release build script
 ├── index.html              # Minimal WASM loader
-├── styles/teslatron.css    # Early-2000s Windows XP / Java AWT Applet stylesheet
-├── assets/sprites/         # Original sprite sheets (GIF + lossless RLE)
+├── styles/teslatron.css    # 1:1 Windows XP Luna Blue window chrome, controls, taskbar & Java Applet CSS
+├── assets/                 # Original Ninja Games sprite sheets (GIF + lossless RLE) & logos
 ├── pkg/                    # Compiled WebAssembly module + wasm-bindgen glue
 └── src/
     ├── lib.rs              # Crate root & WASM entry point
     ├── config.rs           # Constants, palettes, spawns, rank ladder, Difficulty
     ├── rng.rs              # Deterministic PRNG
-    ├── maps.rs             # MapId & Grid (4 classic 13×11 maps)
+    ├── maps.rs             # MapId & Grid (4 Classic + 4 Modern [CUSTOM] 13×11 maps & map voting)
+    ├── custom.rs           # Isolated [CUSTOM FEATURE] mutators, callouts, bot banter & awards
     ├── entities.rs         # Player, Bomb, Explosion, PowerUp, Spark, SeatConfig
-    ├── bot_ai.rs           # DangerMap & BotPlanner (tactical BFS AI)
+    ├── bot_ai.rs           # DangerMap & BotPlanner (4-level tactical BFS AI)
     ├── game.rs             # Game, MatchConfig, SuddenDeathController, ScreenShake & unit tests
     ├── sprites.rs          # SpriteAtlas (RLE decoder, RGB suit recolorer, 3-part face slicer)
-    ├── renderer.rs         # ArenaRenderer (2.5D Canvas world & HUD layers)
+    ├── renderer.rs         # ArenaRenderer (2.5D Canvas world, map previews & HUD layers)
     ├── sound.rs            # SoundEngine (Web Audio API retro SFX synthesizer)
-    ├── input.rs            # InputState (direction-stack keyboard handler)
-    ├── profile.rs          # UserProfile & ProfileStats (localStorage persistence)
-    ├── artwork.rs          # Titlebar robot icon & speaker SVG helpers
+    ├── input.rs            # InputState (customizable hotkeys + universal W3C Gamepad API support)
+    ├── profile.rs          # UserProfile, ProfileStats & ControlBindings (localStorage persistence)
+    ├── artwork.rs          # 1:1 XP Luna caption/taskbar/resize-grip/Java cup SVGs & speaker icons
     └── ui/
-        ├── mod.rs          # App controller, RAF loop, event dispatch & XP window chrome
-        ├── state.rs        # RoomState & LabDraft OOP models
-        ├── events.rs       # DOM event listeners, keyboard & click handlers
-        ├── screens.rs      # Title, Lobby, Character Lab, Manual, Hall of Fame & In-Game views
+        ├── mod.rs          # App controller, RAF loop, gamepad polling, event dispatch & XP window shell
+        ├── state.rs        # RoomState, LabDraft & RebindTarget OOP models
+        ├── events.rs       # DOM, keyboard, gamepad connect/disconnect & Settings rebind handlers
+        ├── screens.rs      # Title, Lobby, Character Lab, Settings & Controls, Manual, Hall of Fame & In-Game views
         └── dom.rs          # Canvas fitting & HTML utility helpers
 ```
 
 ## Credits & License
 
-Originally created by **Ninja Games** (Gothenburg, Sweden — Maciek Drejak & Jesper "Duffe" Skoog). This is a non-profit nostalgia restoration project. Code is released under the [MIT License](LICENSE).
+- **Source Code**: Original Rust, HTML, and CSS source code in this repository is licensed under the [MIT License](LICENSE).
+- **Original Game & Assets**: **Teslatron** was originally created by **Ninja Games** (Gothenburg, Sweden — Maciek Drejak & Jesper "Duffe" Skoog). The original sprites and artwork under `assets/` are **not** covered by the code license and remain the property of their original creators. This is a non-profit fan restoration and preservation project; if you are a rights holder and would like any original assets removed, please open an issue or contact the repository owner.
