@@ -38,17 +38,40 @@
   padding: 0;
 }
 
-html,
-body {
-  min-height: 100%;
-  background: radial-gradient(ellipse at 50% 18%, #4d85c4 0%, #3a6ea5 52%, #245189 100%);
+html {
+  width: 100%;
+  height: 100%;
+  min-height: 100dvh;
+  background-color: #245189;
+  background-image: radial-gradient(ellipse 115% 95% at 50% 18%, #4d85c4 0%, #3a6ea5 52%, #245189 100%);
+  background-size: cover;
+  background-repeat: no-repeat;
   background-attachment: fixed;
+  overflow-x: hidden;
+}
+
+body {
+  width: 100%;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  background: transparent;
   color: #000000;
   font-family: var(--font-ui);
   font-size: clamp(11px, 0.78vw + 2px, 13px);
   line-height: 1.35;
   -webkit-font-smoothing: none;
+  display: flex;
+  flex-direction: column;
   overflow-x: hidden;
+}
+
+#app {
+  width: 100%;
+  min-height: 100dvh;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
 
 body.in-match {
@@ -123,19 +146,20 @@ input[type="checkbox"]:checked::after {
    ============================================================================ */
 
 .desktop-stage {
-  min-height: calc(100dvh - var(--taskbar-h));
   width: 100%;
+  min-height: 100dvh;
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: var(--stage-pad);
-  padding-bottom: calc(var(--stage-pad) + var(--taskbar-h));
+  padding: var(--stage-pad) var(--stage-pad) calc(var(--stage-pad) + var(--taskbar-h)) var(--stage-pad);
 }
 
 .xp-window {
   width: min(1120px, calc(100vw - 2 * var(--stage-pad)));
   max-width: 100%;
+  margin: auto;
   background: #0054e3;
   border: 1px solid #001c70;
   border-radius: 8px 8px 0 0;
