@@ -49,6 +49,9 @@ pub struct UserProfile {
     pub visor_hex: String,
     pub face: FaceConfig,
     pub sound_enabled: bool,
+    /// [CUSTOM FEATURE] Optional subtle camera shake on blasts/KOs (OFF by default for authentic 2002 feel).
+    #[serde(default)]
+    pub screen_shake: bool,
     pub stats: ProfileStats,
     /// [CUSTOM FEATURE] Customizable keyboard hotkeys & universal gamepad bindings.
     #[serde(default)]
@@ -67,6 +70,7 @@ impl UserProfile {
             visor_hex: DEFAULT_VISOR_HEX.to_string(),
             face: FaceConfig::matched(f_idx),
             sound_enabled: true,
+            screen_shake: false,
             stats: ProfileStats::default(),
             controls: ControlBindings::default(),
         }

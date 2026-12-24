@@ -539,8 +539,15 @@ impl App {
                 self.rebind_target = None;
                 self.commit_controls(true);
             }
+            "toggle-shake" => {
+                self.profile.screen_shake = !self.profile.screen_shake;
+                self.profile.save();
+                self.sound.play_ui_click();
+                self.render_all();
+            }
             "settings-reset-all" => {
                 self.profile.controls = ControlBindings::default();
+                self.profile.screen_shake = false;
                 self.rebind_target = None;
                 self.commit_controls(true);
             }

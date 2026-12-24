@@ -59,7 +59,7 @@ pub struct ScreenShake {
 
 impl ScreenShake {
     pub fn trigger(&mut self, duration: f64, amplitude: f64) {
-        if duration > self.timer {
+        if duration >= self.timer {
             self.timer = duration;
             self.max_duration = duration.max(0.01);
         }
@@ -76,16 +76,21 @@ impl ScreenShake {
         }
     }
 
-    pub fn offset(&self, elapsed: f64) -> Option<(f64, f64)> {
+    pub fn offset(&self) -> Option<(f64, f64)> {
         if self.timer <= 0.0 || self.max_duration <= 0.0 {
             return None;
         }
         let progress = (self.timer / self.max_duration).clamp(0.0, 1.0);
-        let amp = self.intensity * progress * progress;
-        Some((
-            ((elapsed * 62.0).sin() * amp).round(),
-            ((elapsed * 83.0).cos() * amp).round(),
-        ))
+        // Linear decay with timer-anchored phase so every blast starts cleanly at peak offset
+        let amp = self.intensity * progress;
+        let phase = (self.max_duration - self.timer) * 68.0;
+        let ox = (phase.cos() * amp).round();
+        let oy = ((phase * 1.37).sin() * amp).round();
+        if ox == 0.0 && oy == 0.0 {
+            None
+        } else {
+            Some((ox, oy))
+        }
     }
 }
 
@@ -1144,8 +1149,8 @@ impl Game {
             rays,
         ));
         if !self.is_preview_demo {
-            let amp = (0.7 + (range as f64) * 0.16).min(1.8);
-            self.shake.trigger(0.11, amp);
+            let amp = (1.4 + (range as f64) * 0.18).min(2.6);
+            self.shake.trigger(0.14, amp);
             self.events.push(GameEvent::PlayExplosion(range));
         }
     }
@@ -2308,5 +2313,24 @@ mod tests {
                 "losing against {diff:?} must never increase rating (got {d_loss})"
             );
         }
+    }
+
+    #[test]
+    fn screen_shake_starts_consistently_on_every_trigger() {
+        let mut shake = ScreenShake::default();
+        assert!(shake.offset().is_none());
+
+        // Trigger for a starting range-2 bomb: must immediately produce a clean non-zero offset
+        shake.trigger(0.14, 1.4 + 2.0 * 0.18);
+        assert!(
+            shake.offset().is_some(),
+            "triggered screen shake must always produce a visible initial offset"
+        );
+
+        // Decays cleanly back to None once duration elapses
+        for _ in 0..15 {
+            shake.tick(1.0 / 60.0);
+        }
+        assert!(shake.offset().is_none());
     }
 }

@@ -28,9 +28,14 @@ impl<'a> ArenaRenderer<'a> {
         Some(Self { ctx, atlas, w, h, ts })
     }
 
-    pub fn render_game(canvas: &HtmlCanvasElement, game: &Game, atlas: &'a SpriteAtlas) {
+    pub fn render_game(
+        canvas: &HtmlCanvasElement,
+        game: &Game,
+        atlas: &'a SpriteAtlas,
+        screen_shake: bool,
+    ) {
         if let Some(renderer) = Self::from_canvas(canvas, atlas) {
-            renderer.draw_frame(game);
+            renderer.draw_frame(game, screen_shake);
         }
     }
 
@@ -40,10 +45,10 @@ impl<'a> ArenaRenderer<'a> {
         }
     }
 
-    fn draw_frame(&self, game: &Game) {
+    fn draw_frame(&self, game: &Game, screen_shake: bool) {
         self.ctx.save();
-        if !game.paused && !game.is_preview_demo {
-            if let Some((ox, oy)) = game.shake.offset(game.elapsed) {
+        if screen_shake && !game.paused && !game.is_preview_demo {
+            if let Some((ox, oy)) = game.shake.offset() {
                 self.ctx.set_fill_style_str("#000000");
                 self.ctx.fill_rect(0.0, 0.0, self.w, self.h);
                 let _ = self.ctx.translate(ox, oy);

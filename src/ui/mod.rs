@@ -293,9 +293,9 @@ impl App {
         }
 
         if let (Some(ref game), Some(ref canvas)) = (&self.active_match, &self.match_canvas) {
-            ArenaRenderer::render_game(canvas, game, &self.atlas);
+            ArenaRenderer::render_game(canvas, game, &self.atlas, self.profile.screen_shake);
         } else if let (Some(ref demo), Some(ref canvas)) = (&self.demo_game, &self.demo_canvas) {
-            ArenaRenderer::render_game(canvas, demo, &self.atlas);
+            ArenaRenderer::render_game(canvas, demo, &self.atlas, false);
         }
     }
 

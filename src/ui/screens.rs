@@ -1541,7 +1541,7 @@ impl App {
 
                   <div class="applet-panel">
                     <div class="applet-panel-head">
-                      <span>Utility, Taunts &amp; Audio</span>
+                      <span>Utility, Audio &amp; Display</span>
                     </div>
                     <div class="applet-panel-body">
                       <div class="hotkey-grid-2">
@@ -1550,6 +1550,9 @@ impl App {
                         <div class="hotkey-item"><span>Mute SFX</span>{k_mute}</div>
                         <div class="hotkey-item"><span>Retro Audio</span>
                           <button type="button" class="hotkey-btn" data-action="toggle-sfx">{sfx_state}</button>
+                        </div>
+                        <div class="hotkey-item"><span>Screen Shake</span>
+                          <button type="button" class="hotkey-btn" data-action="toggle-shake">{shake_state}</button>
                         </div>
                         <div class="hotkey-item"><span>Taunt 1 ({t0_txt})</span>{k_t0}</div>
                         <div class="hotkey-item"><span>Taunt 2 ({t1_txt})</span>{k_t1}</div>
@@ -1589,6 +1592,7 @@ impl App {
             k_pause = key_btn("pause", &cfg.pause),
             k_mute = key_btn("mute", &cfg.mute),
             sfx_state = if self.sound.enabled { "SFX: ON" } else { "SFX: OFF" },
+            shake_state = if self.profile.screen_shake { "ON" } else { "OFF (Classic)" },
             t0_txt = QUICK_TAUNTS[0],
             t1_txt = QUICK_TAUNTS[1],
             t2_txt = QUICK_TAUNTS[2],
