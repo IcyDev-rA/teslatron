@@ -252,13 +252,31 @@ impl<'a> ArenaRenderer<'a> {
             let f = ((elapsed * 4.5) as usize) % 3;
             &set.victory[f]
         } else if player.is_zapped() {
-            let f = ((elapsed * 10.0) as usize) % 2;
+            let since_hit = (crate::config::HURT_ZAP_DURATION - player.hurt_flash).max(0.0);
+            let f = ((since_hit * 12.0) as usize) % 2;
             &set.zap[f]
         } else {
             set.walk_frame(player.direction, player.walk_frame())
         };
 
         self.draw_tall_robot_sprite(sprite, player.x, player.y);
+
+        // Brief crisp electric discharge ring on fresh zap / stun-lock reset
+        let since_hit = crate::config::HURT_ZAP_DURATION - player.hurt_flash;
+        if !is_winner && player.is_zapped() && (0.0..0.11).contains(&since_hit) {
+            let cx = ((player.x + 0.5) * self.ts).round();
+            let cy = ((player.y + 0.36) * self.ts).round();
+            let t = since_hit / 0.11;
+            let rad = self.ts * (0.34 + t * 0.26);
+            self.ctx.save();
+            self.ctx.set_global_alpha((1.0 - t) * 0.85);
+            self.ctx.set_stroke_style_str("#7cf0ff");
+            self.ctx.set_line_width(2.5);
+            self.ctx.begin_path();
+            let _ = self.ctx.arc(cx, cy, rad, 0.0, std::f64::consts::TAU);
+            self.ctx.stroke();
+            self.ctx.restore();
+        }
     }
 
     fn draw_desync_phantoms(&self, alive_players: &[&Player]) {
@@ -504,10 +522,9 @@ impl<'a> ArenaRenderer<'a> {
     fn draw_phase_overlay(&self, game: &Game) {
         if game.paused {
             self.ctx.save();
-            self.ctx.set_fill_style_str("rgba(10, 14, 18, 0.45)");
+            self.ctx.set_fill_style_str("rgba(10, 14, 18, 0.36)");
             self.ctx.fill_rect(0.0, 0.0, self.w, self.h);
             self.ctx.restore();
-            self.draw_center_banner("PAUSED", Some("Press P or ESC to resume"), false);
         } else if game.phase == GamePhase::Countdown {
             let num = (game.countdown_timer.ceil() as i32).max(1);
             self.draw_center_banner(&num.to_string(), Some("get ready!"), true);

@@ -2334,19 +2334,47 @@ input[type="checkbox"]:checked::after {
 
 .ingame-pause-actions {
   position: absolute;
-  top: 58%;
+  top: 50%;
   left: 50%;
-  transform: translateX(-50%);
-  max-width: 94%;
+  transform: translate(-50%, -50%);
+  width: min(364px, 90%);
   display: none;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
   z-index: 7;
+  line-height: 1.35;
 }
 
 .ingame-pause-actions.open {
+  display: block;
+}
+
+.pause-info-card {
+  background: #ffffff;
+  border: 1px solid;
+  border-color: #7f9db9 #ffffff #ffffff #7f9db9;
+  box-shadow: inset 1px 1px 0 rgba(0, 0, 0, 0.08);
+  padding: 9px 10px;
+  text-align: center;
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pause-meta-line {
+  font-family: var(--font-xp-title);
+  font-size: 14px;
+  font-weight: 700;
+  color: #003080;
+  line-height: 1.2;
+}
+
+.pause-hint-line {
+  font-size: 11px;
+  color: #4c4a43;
+  line-height: 1.25;
+}
+
+.pause-btn-lobby {
+  margin-left: auto;
 }
 
 .ingame-end-actions {

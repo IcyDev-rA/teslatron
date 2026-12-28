@@ -342,6 +342,7 @@ impl App {
                 GameEvent::PlayElimination => self.sound.play_elimination(),
                 GameEvent::PlayCountdown(is_go) => self.sound.play_countdown(is_go),
                 GameEvent::PlaySuddenDeath => self.sound.play_sudden_death(),
+                GameEvent::PlayWallDrop => self.sound.play_wall_drop(),
                 GameEvent::PlayVictory => self.sound.play_victory(),
                 GameEvent::PlayChatPop => self.sound.play_chat_pop(),
                 // [CUSTOM FEATURE] Custom SFX events

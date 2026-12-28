@@ -238,6 +238,7 @@ pub enum GameEvent {
     PlayElimination,
     PlayCountdown(bool),
     PlaySuddenDeath,
+    PlayWallDrop,
     PlayVictory,
     PlayChatPop,
     /// [CUSTOM FEATURE] Bomb Kick sound effect trigger.
@@ -529,6 +530,7 @@ impl Game {
             self.events
                 .push(GameEvent::SystemLog("Sudden Death! Walls are closing in!".into()));
         }
+        let prev_sd_idx = self.sudden_death.index;
         let crushed = self.sudden_death.step(
             dt,
             &mut self.grid,
@@ -536,6 +538,9 @@ impl Game {
             &mut self.bombs,
             &mut self.players,
         );
+        if self.sudden_death.index > prev_sd_idx && !self.is_preview_demo {
+            self.events.push(GameEvent::PlayWallDrop);
+        }
         if !crushed.is_empty() {
             for victim_idx in crushed {
                 self.players[victim_idx].lives = 1;

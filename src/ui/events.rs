@@ -164,10 +164,34 @@ impl App {
             return;
         }
 
+        if self.view != View::InGame && code == "Escape" && !ev.ctrl_key() && !ev.meta_key() && !ev.alt_key() {
+            if self.view != View::Title {
+                ev.prevent_default();
+                if !is_repeat {
+                    if self.nav_history.can_go_back() {
+                        self.handle_mouse_nav(NavDir::Back);
+                    } else {
+                        self.sound.play_ui_click();
+                        self.navigate_to(View::Title, None);
+                    }
+                }
+            }
+            return;
+        }
+
         if self.view == View::InGame && (code == self.profile.controls.pause || code == "Escape") {
             ev.prevent_default();
             if !is_repeat {
-                self.toggle_pause();
+                let finished = self
+                    .active_match
+                    .as_ref()
+                    .is_some_and(|g| g.phase == GamePhase::Finished);
+                if finished && code == "Escape" {
+                    self.sound.play_ui_click();
+                    self.exit_match_to_lobby();
+                } else {
+                    self.toggle_pause();
+                }
             }
             return;
         }
@@ -216,9 +240,25 @@ impl App {
         }
         g.paused = !g.paused;
         let now_paused = g.paused;
+        let rem_secs = (g.time_remaining.ceil() as i32).max(0);
         self.accumulator = 0.0;
         self.input.clear();
         self.sound.play_pause(now_paused);
+        if now_paused {
+            if let Some(meta) = self.doc.get_element_by_id("pause-match-meta") {
+                let era = if self.room.map_id.is_custom() {
+                    "Modern"
+                } else {
+                    "Classic"
+                };
+                meta.set_text_content(Some(&format!(
+                    "{} [{era}] · {}:{:02} left",
+                    self.room.map_id.name(),
+                    rem_secs / 60,
+                    rem_secs % 60
+                )));
+            }
+        }
         if let Some(el) = self.doc.get_element_by_id("ingame-pause-actions") {
             let _ = el.class_list().toggle_with_force("open", now_paused);
         }

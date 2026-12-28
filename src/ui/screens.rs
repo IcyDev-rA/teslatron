@@ -1027,9 +1027,9 @@ impl App {
                 <div class="applet-panel-head"><span>Tips &amp; Quirks</span></div>
                 <div class="applet-panel-body" style="font-size:11.5px; color:#2b2923; display:flex; flex-direction:column; gap:5px; line-height:1.42;">
                   <div>• No Lobby votes picks a random map (Classic-only in <strong>Pure 2002</strong>).</div>
-                  <div>• Blasts chain-detonate bombs instantly and destroy exposed power-ups.</div>
+                  <div>• Blasts chain-detonate bombs instantly, destroy exposed power-ups, and stun-lock targets (follow-up blasts hit again and reset the zap).</div>
                   <div>• <strong>Half-Tile Glitch:</strong> hold walk from a half-tile edge into a block to walk past it on opponents&rsquo; views until you stop or take damage.</div>
-                  <div>• Press <strong>1–4</strong> mid-match for quick taunts; toggle custom mutators or <strong>Pure 2002</strong> in the Lobby.</div>
+                  <div>• Press <strong>1–4</strong> mid-match for quick taunts; use <strong>Mouse4 / Mouse5</strong> (or <strong>Esc</strong>) to step Back and Forward between screens.</div>
                 </div>
               </div>
 
@@ -1261,9 +1261,25 @@ impl App {
                 </div>
 
                 <div class="ingame-pause-actions" id="ingame-pause-actions">
-                  <button type="button" class="btn-arcade-primary" data-action="toggle-pause">Resume &raquo;</button>
-                  <button type="button" class="btn-arcade-secondary" data-action="rematch">Restart</button>
-                  <button type="button" class="btn-arcade-secondary" data-action="exit-to-lobby">Back to Lobby</button>
+                  <div class="end-dialog pause-dialog">
+                    <div class="xp-titlebar end-dialog-titlebar">
+                      <div class="xp-title-left">
+                        <span class="xp-title-text">Game Paused</span>
+                      </div>
+                      <span class="end-outcome-badge draw">PAUSED</span>
+                    </div>
+                    <div class="end-dialog-body">
+                      <div class="pause-info-card">
+                        <div class="pause-meta-line" id="pause-match-meta">Match Paused</div>
+                        <div class="pause-hint-line">Press <strong>P</strong> or <strong>Esc</strong> to resume · <strong>M</strong> to mute</div>
+                      </div>
+                      <div class="end-match-btn-row pause-btn-row">
+                        <button type="button" class="btn-arcade-primary" data-action="toggle-pause">Resume &raquo;</button>
+                        <button type="button" class="btn-arcade-secondary" data-action="rematch">Restart</button>
+                        <button type="button" class="btn-arcade-secondary pause-btn-lobby" data-action="exit-to-lobby">Back to Lobby</button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 <div class="ingame-end-actions" id="ingame-end-actions">

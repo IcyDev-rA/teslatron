@@ -148,16 +148,29 @@ impl SoundEngine {
         let vol = self.volume;
         let Some(ctx) = self.ensure_ctx() else { return };
         let now = ctx.current_time();
-        let (Ok(osc), Ok(gain)) = (ctx.create_oscillator(), ctx.create_gain()) else { return };
-        osc.set_type(OscillatorType::Sawtooth);
-        let _ = osc.frequency().set_value_at_time(340.0, now);
-        let _ = osc.frequency().linear_ramp_to_value_at_time(110.0, now + 0.22);
-        let _ = gain.gain().set_value_at_time(vol * 0.6, now);
-        let _ = gain.gain().exponential_ramp_to_value_at_time(0.001, now + 0.24);
-        let _ = osc.connect_with_audio_node(&gain);
-        let _ = gain.connect_with_audio_node(&ctx.destination());
-        let _ = osc.start_with_when(now);
-        let _ = osc.stop_with_when(now + 0.25);
+        if let (Ok(osc), Ok(gain)) = (ctx.create_oscillator(), ctx.create_gain()) {
+            osc.set_type(OscillatorType::Sawtooth);
+            let _ = osc.frequency().set_value_at_time(340.0, now);
+            let _ = osc.frequency().linear_ramp_to_value_at_time(110.0, now + 0.22);
+            let _ = gain.gain().set_value_at_time(vol * 0.56, now);
+            let _ = gain.gain().exponential_ramp_to_value_at_time(0.001, now + 0.24);
+            let _ = osc.connect_with_audio_node(&gain);
+            let _ = gain.connect_with_audio_node(&ctx.destination());
+            let _ = osc.start_with_when(now);
+            let _ = osc.stop_with_when(now + 0.25);
+        }
+        // Crisp high-voltage crackle harmonic so stun-lock resets pop cleanly
+        if let (Ok(osc), Ok(gain)) = (ctx.create_oscillator(), ctx.create_gain()) {
+            osc.set_type(OscillatorType::Square);
+            let _ = osc.frequency().set_value_at_time(760.0, now);
+            let _ = osc.frequency().exponential_ramp_to_value_at_time(210.0, now + 0.10);
+            let _ = gain.gain().set_value_at_time(vol * 0.22, now);
+            let _ = gain.gain().exponential_ramp_to_value_at_time(0.001, now + 0.11);
+            let _ = osc.connect_with_audio_node(&gain);
+            let _ = gain.connect_with_audio_node(&ctx.destination());
+            let _ = osc.start_with_when(now);
+            let _ = osc.stop_with_when(now + 0.115);
+        }
     }
 
     pub fn play_elimination(&mut self) {
@@ -288,6 +301,22 @@ impl SoundEngine {
             let _ = osc.start_with_when(t);
             let _ = osc.stop_with_when(t + 0.20);
         }
+    }
+
+    pub fn play_wall_drop(&mut self) {
+        let vol = self.volume;
+        let Some(ctx) = self.ensure_ctx() else { return };
+        let now = ctx.current_time();
+        let (Ok(osc), Ok(gain)) = (ctx.create_oscillator(), ctx.create_gain()) else { return };
+        osc.set_type(OscillatorType::Triangle);
+        let _ = osc.frequency().set_value_at_time(130.0, now);
+        let _ = osc.frequency().exponential_ramp_to_value_at_time(52.0, now + 0.055);
+        let _ = gain.gain().set_value_at_time(vol * 0.16, now);
+        let _ = gain.gain().exponential_ramp_to_value_at_time(0.001, now + 0.06);
+        let _ = osc.connect_with_audio_node(&gain);
+        let _ = gain.connect_with_audio_node(&ctx.destination());
+        let _ = osc.start_with_when(now);
+        let _ = osc.stop_with_when(now + 0.065);
     }
 
     /// [CUSTOM FEATURE] Punchy thump when a player kicks a bomb down a corridor.

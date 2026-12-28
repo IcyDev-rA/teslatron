@@ -158,4 +158,19 @@ mod tests {
         assert_eq!(h.jump_to_id(0), Some("title"));
         assert_eq!(h.jump_to_id(id_settings), Some("settings"));
     }
+
+    #[test]
+    fn nav_history_caps_entries_and_keeps_ids_consistent() {
+        let mut h = NavHistory::new(0u32);
+        let mut last_id = 0;
+        for step in 1..=200u32 {
+            last_id = h.push(step).expect("distinct step must push");
+        }
+        assert_eq!(h.current(), 200);
+        assert_eq!(h.current_id(), last_id);
+        assert_eq!(h.jump_to_id(0), None, "evicted earliest entry should be dropped");
+        assert!(h.can_go_back());
+        assert_eq!(h.go_back(), Some(199));
+        assert_eq!(h.jump_to_id(last_id), Some(200));
+    }
 }
